@@ -18,12 +18,26 @@ halo brings provider-backed chat, a floating assistant, and local reference mate
 
 ## key features
 
-- **assistant:** stream replies, switch providers, and review context before sending.
-- **sessions:** start and stop transcription from the app, then save or export the transcript.
-- **knowledge:** import txt and markdown files, search saved records, and attach relevant excerpts.
-- **floating assistant:** use a compact or expanded window and configurable keyboard shortcuts.
+- **assistant:** stream and stop replies, switch verified models, and review the conversation and references going into a request.
+- **session modes:** use general, meeting, interview, study, or presentation mode, or save custom instructions. prepare notes from a finished transcript.
+- **audio transcription:** record the microphone with permission and transcribe through groq cloud. windows also supports system audio capture.
+- **screen context:** capture a selected screen or window, or attach an image. review or remove the image before sending it with gemini.
+- **knowledge:** import txt and markdown files, search saved records, and attach relevant excerpts. save instructions, a voice profile, and writing examples for reuse.
 - **local history:** save chat and transcripts on the device, search by title or text, and export or delete records.
-- **presenter mode:** pause capture and active replies before sharing a screen.
+- **floating assistant:** switch between compact and expanded views, keep the window on top, and configure global shortcuts. use the command palette to jump between workspace actions.
+- **presenter mode:** pause capture and active replies, hide the floating assistant, and minimize halo before sharing.
+
+### stealth mode
+
+turn on **settings → stealth mode** to apply native capture protection to halo’s windows. it starts off each time halo launches. assign an optional shortcut under **settings → window and shortcuts**. while the mode is on, the pointer hides after 800 ms of inactivity inside the floating assistant and returns on movement.
+
+| platform | capture behavior |
+| --- | --- |
+| windows 10 version 2004 and later | halo windows can be excluded from supported desktop capture paths |
+| macos | capture protection works with compatible capture paths. screencapturekit can still show halo |
+| linux | native capture protection is unavailable in this build |
+
+check your share from the receiving side before relying on capture protection. use capture and assistance only where permitted.
 
 ---
 
