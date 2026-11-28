@@ -2,9 +2,6 @@ name: Renderer screenshots
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/screenshots.yml']
 
 permissions:
   contents: read
@@ -80,11 +77,6 @@ jobs:
             await browser.close()
           }
           JS
-      - name: Emit gallery files for this refresh
-        run: |
-          for name in home assistant settings knowledge; do
-            base64 -w 3072 "screenshots/halo-$name.png" | awk -v name="$name" '{ print "HALO_PNG:" name ":" NR ":" $0 }'
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: halo-screenshots

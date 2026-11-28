@@ -2,7 +2,7 @@
 
 **a desktop assistant that answers questions from text, screenshots, and recordings.**
 
-halo brings provider-backed chat, a floating assistant, and local reference material into one app. connect your own provider key, choose what to share with it, and save the conversations or transcripts you want to keep.
+halo brings chat, a floating assistant, and a local knowledge library into one app. connect your own provider key, add documents or notes, and set instructions for how halo should answer.
 
 ---
 
@@ -44,9 +44,10 @@ check your share from the receiving side before relying on capture protection. u
 | home | assistant |
 | --- | --- |
 | ![halo home](screenshots/halo-home.png) | ![halo assistant](screenshots/halo-assistant.png) |
-| ![halo knowledge](screenshots/halo-knowledge.png) | |
+| **knowledge** | **settings** |
+| ![halo knowledge](screenshots/halo-knowledge.png) | ![halo settings](screenshots/halo-settings.png) |
 
-these captures show halo’s renderer preview from an earlier build. for fresh captures, run **renderer screenshots** in github actions.
+these screenshots show halo’s renderer with sample data. run **renderer screenshots** in github actions to regenerate them.
 
 ---
 

@@ -23,6 +23,8 @@ Use Node.js 24 for `npm test`. The manual **Desktop packages** workflow targets 
 
 Halo requests microphone access when you start recording. When a capture permission is denied, Halo opens the relevant OS Settings page where available. You can also use **Settings → Privacy and access** to open either permission page. On macOS, enable Halo under the requested permission and restart the app if macOS asks. On Windows, review microphone access for desktop apps or the privacy capture settings where available.
 
+If macOS still reports screen capture as denied after you enable it and relaunch Halo, restart your Mac. Open Halo from Applications and try **Assistant → Capture screenshot** to check access before sending an image.
+
 ## Floating assistant and shortcuts
 
 Choose **Floating assistant** in the workspace toolbar. Use the top-right buttons to expand, compact, pin or close the window. The native title bar moves the window and its edge resizes it. Compact and expanded layouts share the same in-memory conversation. The main workspace has its own chat and includes controls to review a screenshot or transcript before sending.
