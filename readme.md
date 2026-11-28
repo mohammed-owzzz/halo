@@ -43,7 +43,13 @@ check your share from the receiving side before relying on capture protection. u
 
 ## screenshots
 
-capture the home, assistant, sessions, and knowledge views from the desktop app using sample content and no personal data. keep the png files in `screenshots/`.
+| home | assistant |
+| --- | --- |
+| ![halo home](screenshots/halo-home.png) | ![halo assistant](screenshots/halo-assistant.png) |
+| **sessions** | **knowledge** |
+| ![halo sessions](screenshots/halo-sessions.png) | ![halo knowledge](screenshots/halo-knowledge.png) |
+
+these captures show halo’s renderer preview with sample data. for fresh captures, run **renderer screenshots** in github actions.
 
 ---
 
