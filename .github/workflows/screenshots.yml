@@ -43,6 +43,12 @@ jobs:
             await browser.close()
           }
           JS
+      - name: Emit fixture PNGs for review
+        run: |
+          for png in screenshots/*.png; do
+            file="$(basename "$png")"
+            base64 -w 3072 "$png" | awk -v file="$file" '{ print "HALO_PNG:" file ":" NR ":" $0 }'
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: halo-screenshots
