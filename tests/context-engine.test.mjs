@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildReplyContext, contextWithinBudget } from '../dist/context-engine.js'
+import { applySavedKnowledge, buildReplyContext, contextWithinBudget } from '../dist/context-engine.js'
 import { MAX_CONTEXT_CHARACTERS, MAX_EXCERPT_LENGTH } from '../dist/shared.js'
 import { generateReply } from '../dist/desktop/provider-api.js'
 
@@ -50,6 +50,33 @@ test('untrusted reference text is included as data and reply instructions are se
     return new Response('data: {"type":"response.output_text.delta","delta":"Fixture reply"}\n\ndata: {"type":"response.completed"}\n\n')
   })
   assert.equal((await generateReply('openai', 'fixture', 'fixture-key', messages, new AbortController().signal, () => {}, 4096, undefined, context)).text, 'Fixture reply')
+})
+
+test('saved answer instructions reach the provider without knowledge sources', async t => {
+  const prompt = 'What does SQL stand for?'
+  const draft = buildReplyContext(prompt, [], [], false, 'standard')
+  const { messages, context } = applySavedKnowledge(draft.messages, draft.context, 'Keep replies short and concise.', [], prompt)
+  assert.deepEqual(context.excerpts, [])
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body)
+    assert.match(body.instructions, /Keep replies short and concise\./)
+    assert.equal(body.input[0].content, prompt)
+    return new Response('data: {"type":"response.output_text.delta","delta":"Structured Query Language"}\n\ndata: {"type":"response.completed"}\n\n')
+  })
+  assert.equal((await generateReply('openai', 'fixture', 'fixture-key', messages, new AbortController().signal, () => {}, 4096, undefined, context)).text, 'Structured Query Language')
+})
+
+test('saved Knowledge makes room for a matching excerpt at the end of a long document', () => {
+  const question = 'What was the voting project?'
+  const turns = Array.from({ length: 4 }, () => [
+    { role: 'user', text: 'x'.repeat(2000) }, { role: 'assistant', text: 'y'.repeat(3000) },
+  ]).flat().concat({ role: 'user', text: question })
+  const detail = 'The voting project used zero-knowledge proofs.'
+  const sources = [{ id: 'resume', kind: 'document', label: 'Resume', text: 'Experience.\n'.repeat(2500) + detail }]
+  const result = applySavedKnowledge(turns, { style: 'standard', excerpts: [] }, 'Keep answers concise. '.repeat(90), sources, question)
+  assert.ok(contextWithinBudget(result.context, result.messages))
+  assert.ok(result.context.excerpts.some(source => source.label === 'Resume' && source.text.includes(detail)))
+  assert.deepEqual(result.messages.at(-1), turns.at(-1))
 })
 
 test('a short car comparison stays intact for a multipart question', () => {

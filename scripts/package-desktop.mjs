@@ -1,4 +1,4 @@
-import { cpSync, copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os'
 const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('..', import.meta.url))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
+const bundledRendererPackages = ['react', 'react-dom', 'scheduler', 'lucide-react']
 const platform = process.platform
 if (platform !== 'darwin' && platform !== 'win32') throw new Error('Run this packaging command on macOS or Windows.')
 
@@ -36,9 +38,16 @@ function addApplication(resources) {
     main: manifest.main,
   }, null, 2) + '\n')
 
+  for (const [path, dependency] of Object.entries(lock.packages)) {
+    if (!path.startsWith('node_modules/') || dependency.dev || bundledRendererPackages.some(name => path === `node_modules/${name}`)) continue
+    const source = join(root, path)
+    if (dependency.optional && !existsSync(source)) continue
+    cpSync(source, join(application, path), { recursive: true, filter: file => basename(file) !== 'node_modules' })
+  }
+
   const licenses = join(resources, 'Third-Party Notices')
   mkdirSync(licenses)
-  for (const name of ['react', 'react-dom', 'scheduler', 'lucide-react']) {
+  for (const name of bundledRendererPackages) {
     copyFileSync(join(root, 'node_modules', name, 'LICENSE'), join(licenses, `${name}.txt`))
   }
   for (const name of ['LICENSE', 'LICENSES.chromium.html']) {
@@ -74,7 +83,8 @@ function packageMac() {
     CFBundleDisplayName: 'Halo',
     CFBundleIconFile: 'Halo.icns',
     CFBundleShortVersionString: manifest.version,
-    NSMicrophoneUsageDescription: 'Halo uses the microphone only when you start recording audio in Sessions.',
+    NSMicrophoneUsageDescription: 'Halo uses the microphone only when you start recording audio in Assistant.',
+    NSAudioCaptureUsageDescription: 'Halo records system audio when you select System audio and start recording in Assistant.',
   })) {
     command('/usr/bin/plutil', ['-replace', key, '-string', value, plist])
   }

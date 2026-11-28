@@ -1,14 +1,15 @@
 export const APP_NAME = 'Halo'
 
-export type CapturePermission = 'screen' | 'microphone'
+export type CapturePermission = 'screen' | 'microphone' | 'system-audio'
 
 export interface DesktopBridge {
   platform: string
   listLibrary(group: LibraryGroup, query: string, kind?: LibraryKind): Promise<Result<LibrarySummary[]>>
-  findLibraryReferences(query: string): Promise<Result<LibraryEntry[]>>
   getLibrary(id: string): Promise<Result<LibraryEntry>>
   saveLibrary(input: LibraryInput, id?: string): Promise<Result<LibraryEntry>>
-  importLibrary(): Promise<Result<LibraryEntry | null>>
+  getAnswerInstructions(): Promise<Result<string>>
+  setAnswerInstructions(value: string): Promise<Result<string>>
+  importLibrary(): Promise<Result<{ imported: number; errors: string[] } | null>>
   exportLibrary(id: string): Promise<Result<boolean>>
   exportLibraryGroup(group: LibraryGroup): Promise<Result<boolean>>
   deleteLibrary(id: string): Promise<Result<null>>
@@ -40,10 +41,11 @@ export interface DesktopBridge {
   beginAudio(id: string, source: AudioSource): Promise<Result<null>>
   transcribeAudio(id: string, bytes: Uint8Array): Promise<Result<string>>
   endAudio(id: string): Promise<void>
+  onCaptureCancelled(listener: () => void): () => void
   screenshotSources(): Promise<Result<ScreenshotSource[]>>
-  prepareScreenshot(sourceId: string): Promise<Result<null>>
+  captureScreenshot(sourceId: string): Promise<Result<Uint8Array>>
+  captureAssistantDisplay(): Promise<Result<Uint8Array>>
   cancelScreenshot(): Promise<void>
-  screenAccessStatus(): Promise<'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown'>
 }
 
 export const PROVIDERS = [
@@ -78,27 +80,11 @@ export const MAX_SCREENSHOT_BYTES = 2_097_152
 export type ContextSourceKind = 'transcript' | 'document' | 'memory'
 export type ContextExcerpt = { kind: ContextSourceKind; label: string; text: string }
 export type ReplyStyle = 'standard' | 'summary' | 'actions'
-export type ReplyContext = { style: ReplyStyle; excerpts: ContextExcerpt[]; mode?: ModeContext }
+export const MAX_ANSWER_INSTRUCTIONS = 2000
+export type ReplyContext = { style: ReplyStyle; excerpts: ContextExcerpt[]; answerInstructions?: string }
 export const MAX_CONTEXT_CHARACTERS = 24_000
 export const MAX_CONTEXT_EXCERPTS = 5
 export const MAX_EXCERPT_LENGTH = 1_600
-
-export const SESSION_MODES = [
-  { value: 'general', label: 'General assistant' },
-  { value: 'meeting', label: 'Meeting' },
-  { value: 'interview', label: 'Interview mode' },
-  { value: 'study', label: 'Study' },
-  { value: 'presentation', label: 'Presentation' },
-  { value: 'custom', label: 'Custom' },
-] as const
-
-export type SessionMode = typeof SESSION_MODES[number]['value']
-export type CustomModePreferences = { instructions: string; length: 'brief' | 'standard' | 'detailed' }
-export type ModeContext = { id: SessionMode; custom?: CustomModePreferences }
-
-export function isSessionMode(value: unknown): value is SessionMode {
-  return SESSION_MODES.some(mode => mode.value === value)
-}
 
 export const SHORTCUT_OPTIONS = [
   { value: '', label: 'Off' },
@@ -115,7 +101,7 @@ export type StealthState = {
   capability: 'exclusion' | 'masking' | 'partial' | 'unsupported'
   applied: boolean
 }
-export type WorkspaceCommand = 'assistant' | 'sessions' | 'settings' | 'palette'
+export type WorkspaceCommand = 'assistant' | 'settings' | 'palette'
 export type DesktopPreferences = {
   alwaysOnTop: boolean
   shortcuts: Record<ShortcutAction, Shortcut>

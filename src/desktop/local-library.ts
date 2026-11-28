@@ -45,7 +45,13 @@ export class LocalLibrary {
           PRAGMA user_version = 1;
           COMMIT;
         `)
-      } else if (version !== 1) throw new Error('Unsupported local library version.')
+      } else if (version !== 1 && version !== 2) throw new Error('Unsupported local library version.')
+      if (version !== 2) db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE knowledge_settings (id INTEGER PRIMARY KEY CHECK(id = 1), instructions TEXT NOT NULL) STRICT;
+        PRAGMA user_version = 2;
+        COMMIT;
+      `)
     } catch (error) {
       db.close()
       throw error
@@ -73,15 +79,39 @@ export class LocalLibrary {
     const common = new Set(['the', 'and', 'you', 'can', 'what', 'that', 'with', 'about', 'would', 'from', 'this', 'please', 'tell', 'have', 'how', 'when'])
     const tokens = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
       .filter(word => !common.has(word)).slice(0, 12)
-    const voice = this.get('voice-profile')
-    const matches = tokens.length ? this.db.prepare(`
-      SELECT e.id, e.kind, e.title, substr(e.body, 1, 24000) AS body, e.updatedAt
+    if (!tokens.length) return []
+    return this.db.prepare(`
+      SELECT e.id, e.kind, e.title, e.body, e.updatedAt
       FROM entries_search JOIN entries e ON e.rowid = entries_search.rowid
-      WHERE entries_search MATCH ? AND e.kind NOT IN ('conversation', 'session', 'voice')
-      ORDER BY bm25(entries_search, 4, 1) * CASE WHEN e.kind = 'example' THEN 2 ELSE 1 END,
-        e.updatedAt DESC, e.rowid DESC LIMIT ?
-    `).all(tokens.map(token => `"${token}"`).join(' OR '), voice ? 3 : 4) as unknown as LibraryEntry[] : []
-    return voice ? [{ ...voice, body: voice.body.slice(0, 24000) }, ...matches] : matches
+      WHERE entries_search MATCH ? AND e.kind NOT IN ('conversation', 'session')
+      ORDER BY bm25(entries_search, 4, 1),
+        e.updatedAt DESC, e.rowid DESC LIMIT 4
+    `).all(tokens.map(token => `"${token}"`).join(' OR ')) as unknown as LibraryEntry[]
+  }
+
+  answerInstructions(): string {
+    const row = this.db.prepare('SELECT instructions FROM knowledge_settings WHERE id = 1').get()
+    return typeof row?.instructions === 'string' ? row.instructions : ''
+  }
+
+  saveAnswerInstructions(value: string) {
+    this.db.prepare(`
+      INSERT INTO knowledge_settings (id, instructions) VALUES (1, ?)
+      ON CONFLICT(id) DO UPDATE SET instructions = excluded.instructions
+    `).run(value)
+    return value
+  }
+
+  knowledgeForQuestion(query: string, instructions: string) {
+    const matching = this.references(query)
+    const directed = this.references(instructions)
+    const entries = [...new Map([...directed.slice(0, 1), ...matching, ...directed].map(item => [item.id, item])).values()].slice(0, 4)
+    if (entries.length) return entries
+    return this.db.prepare(`
+      SELECT id, kind, title, body, updatedAt
+      FROM entries WHERE kind = 'document'
+      ORDER BY updatedAt DESC, rowid DESC LIMIT 2
+    `).all() as unknown as LibraryEntry[]
   }
 
   get(id: string): LibraryEntry | undefined {

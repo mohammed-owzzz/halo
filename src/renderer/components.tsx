@@ -4,10 +4,11 @@ import { Check, ChevronDown, CircleAlert, X } from 'lucide-react'
 
 type ButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: 'primary' | 'secondary' | 'ghost'
+  tooltip?: string
 }
 
-export function Button({ variant = 'secondary', type = 'button', className, ...props }: ButtonProps) {
-  return <button type={type} className={['button', `button--${variant}`, className].filter(Boolean).join(' ')} {...props} />
+export function Button({ variant = 'secondary', type = 'button', className, tooltip, title, ...props }: ButtonProps) {
+  return <button type={type} title={tooltip ?? title} className={['button', `button--${variant}`, className].filter(Boolean).join(' ')} {...props} />
 }
 
 export function IconButton({ label, children, ...props }: Omit<ButtonProps, 'children' | 'aria-label'> & {
@@ -19,8 +20,9 @@ export function IconButton({ label, children, ...props }: Omit<ButtonProps, 'chi
 
 type Option = { value: string; label: string }
 
-export function Select({ label, options, value, onChange, disabled = false }: {
+export function Select({ label, options, value, onChange, disabled = false, tooltip }: {
   label: string
+  tooltip?: string
   options: readonly Option[]
   value: string
   onChange(value: string): void
@@ -159,6 +161,7 @@ export function Select({ label, options, value, onChange, disabled = false }: {
         ref={trigger}
         type="button"
         className="button select-trigger"
+        title={tooltip ?? `Choose ${label.toLowerCase()}.`}
         role="combobox"
         aria-labelledby={`${id}-label`}
         aria-expanded={open}
@@ -193,12 +196,13 @@ export function Select({ label, options, value, onChange, disabled = false }: {
   )
 }
 
-export function Dialog({ title, description, open, onClose, error = false, footer, children }: {
+export function Dialog({ title, description, open, onClose, error = false, className, footer, children }: {
   title: string
   description: string
   open: boolean
   onClose(): void
   error?: boolean
+  className?: string
   footer?: ReactNode
   children: ReactNode
 }) {
@@ -220,7 +224,7 @@ export function Dialog({ title, description, open, onClose, error = false, foote
   return (
     <dialog
       ref={dialog}
-      className="modal"
+      className={className ? `modal ${className}` : 'modal'}
       role={error ? 'alertdialog' : 'dialog'}
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}

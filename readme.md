@@ -1,6 +1,6 @@
 # halo: desktop ai companion
 
-**a desktop workspace for ai chat, session transcription, and searchable local knowledge.**
+**a desktop assistant that answers questions from text, screenshots, and recordings.**
 
 halo brings provider-backed chat, a floating assistant, and local reference material into one app. connect your own provider key, choose what to share with it, and save the conversations or transcripts you want to keep.
 
@@ -10,7 +10,7 @@ halo brings provider-backed chat, a floating assistant, and local reference mate
 
 - **desktop:** electron and typescript
 - **frontend:** react, vite, and custom css
-- **local storage:** sqlite for saved history and knowledge
+- **local storage:** sqlite for knowledge and answer instructions
 - **ai providers:** openai, anthropic, google gemini, and groq cloud
 - **packaging:** github actions for macos and windows
 
@@ -19,17 +19,15 @@ halo brings provider-backed chat, a floating assistant, and local reference mate
 ## key features
 
 - **assistant:** stream and stop replies, switch verified models, and review the conversation and references going into a request.
-- **session modes:** use general, meeting, interview, study, or presentation mode, or save custom instructions. prepare notes from a finished transcript.
-- **audio transcription:** record the microphone with permission and transcribe through groq cloud. windows also supports system audio capture.
-- **screen context:** capture a selected screen or window, or attach an image. review or remove the image before sending it with gemini.
-- **knowledge:** import txt and markdown files, search saved records, and attach relevant excerpts. save instructions, a voice profile, and writing examples for reuse.
-- **local history:** save chat and transcripts on the device, search by title or text, and export or delete records.
+- **audio transcription:** record the microphone or system audio in assistant and transcribe through groq cloud. attach the transcript or answer its question in the same chat. system audio is available on windows and macos 15 or later.
+- **screen context:** review a screen, window, or image before sending it from the main workspace. in the floating assistant, click the screenshot icon to send the entire display to gemini and get an answer.
+- **knowledge:** upload pdf, doc, docx, txt, and markdown or add typed text. halo uses relevant excerpts when answering and follows your saved instructions, even without documents.
 - **floating assistant:** switch between compact and expanded views, keep the window on top, and configure global shortcuts. use the command palette to jump between workspace actions.
 - **presenter mode:** pause capture and active replies, hide the floating assistant, and minimize halo before sharing.
 
 ### stealth mode
 
-turn on **settings → stealth mode** to apply native capture protection to halo’s windows. it starts off each time halo launches. assign an optional shortcut under **settings → window and shortcuts**. while the mode is on, the pointer hides after 800 ms of inactivity inside the floating assistant and returns on movement.
+turn on **settings → stealth mode** to apply native capture protection to halo’s windows. it starts off each time halo launches. assign an optional shortcut under **settings → window and shortcuts**. while the mode is on, the pointer hides immediately inside the floating assistant’s content and returns when it leaves that area.
 
 | platform | capture behavior |
 | --- | --- |
@@ -46,10 +44,9 @@ check your share from the receiving side before relying on capture protection. u
 | home | assistant |
 | --- | --- |
 | ![halo home](screenshots/halo-home.png) | ![halo assistant](screenshots/halo-assistant.png) |
-| **sessions** | **knowledge** |
-| ![halo sessions](screenshots/halo-sessions.png) | ![halo knowledge](screenshots/halo-knowledge.png) |
+| ![halo knowledge](screenshots/halo-knowledge.png) | |
 
-these captures show halo’s renderer preview with sample data. for fresh captures, run **renderer screenshots** in github actions.
+these captures show halo’s renderer preview from an earlier build. for fresh captures, run **renderer screenshots** in github actions.
 
 ---
 

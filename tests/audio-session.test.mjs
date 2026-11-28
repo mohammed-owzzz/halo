@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AudioSession } from '../dist/desktop/audio-session.js'
+import { AudioSession, supportsSystemAudio } from '../dist/desktop/audio-session.js'
 import { transcribeGroq } from '../dist/desktop/provider-api.js'
 
 function webm() {
@@ -8,6 +8,13 @@ function webm() {
   bytes.set([0x1a, 0x45, 0xdf, 0xa3])
   return bytes
 }
+
+test('system audio is available on Windows and macOS with the native picker', () => {
+  for (const version of ['15.0', '15.2.1', '26.1']) assert.equal(supportsSystemAudio('darwin', version), true)
+  for (const version of ['13.7.1', '14.2', '']) assert.equal(supportsSystemAudio('darwin', version), false)
+  assert.equal(supportsSystemAudio('win32', '10.0.19045'), true)
+  assert.equal(supportsSystemAudio('linux', '26.1'), false)
+})
 
 test('audio requires the matching explicit source grant and bounds data', async () => {
   const capture = new AudioSession()

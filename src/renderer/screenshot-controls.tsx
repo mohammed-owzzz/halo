@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ImagePlus, ScanLine, X } from 'lucide-react'
 import { MAX_SCREENSHOT_BYTES } from '../shared'
 import type { DesktopBridge, ScreenshotSource } from '../shared'
@@ -22,52 +23,15 @@ async function normalizeImage(image: CanvasImageSource, width: number, height: n
   return new Uint8Array(await blob.arrayBuffer())
 }
 
-function waitForFrame(video: HTMLVideoElement, signal: AbortSignal) {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return Promise.resolve()
-  return new Promise<void>((resolve, reject) => {
-    const finish = (error?: Error) => {
-      video.removeEventListener('loadeddata', loaded)
-      video.removeEventListener('error', failed)
-      signal.removeEventListener('abort', aborted)
-      if (error) reject(error)
-      else resolve()
-    }
-    const loaded = () => finish()
-    const failed = () => finish(new Error('The screen stream ended before Halo could capture it.'))
-    const aborted = () => finish(new Error('No screen frame was received.'))
-    video.addEventListener('loadeddata', loaded, { once: true })
-    video.addEventListener('error', failed, { once: true })
-    signal.addEventListener('abort', aborted, { once: true })
-  })
-}
-
-async function takeScreenshot(signal: AbortSignal) {
-  const stream = await navigator.mediaDevices.getDisplayMedia({
-    audio: false,
-    video: { width: { ideal: MAX_IMAGE_SIDE }, height: { ideal: MAX_IMAGE_SIDE }, frameRate: { ideal: 2 } },
-  })
-  const video = document.createElement('video')
-  video.muted = true
-  video.autoplay = true
-  video.playsInline = true
-  try {
-    if (signal.aborted) throw signal.reason
-    video.srcObject = stream
-    await waitForFrame(video, AbortSignal.any([signal, AbortSignal.timeout(8_000)]))
-    return await normalizeImage(video, video.videoWidth, video.videoHeight)
-  } finally {
-    stream.getTracks().forEach(track => track.stop())
-    video.srcObject = null
-  }
-}
-
-export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onChange }: {
+export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onChange, onCapture, onCaptureBusy, onCaptureNotice }: {
   desktop?: DesktopBridge
   enabled: boolean
   disabled: boolean
   screenshot?: Uint8Array
-  onChange(value?: Uint8Array): void
+  onChange?(value?: Uint8Array): void
+  onCapture?(value: Uint8Array): void
+  onCaptureBusy?(busy: boolean): void
+  onCaptureNotice?(notice: string): void
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -88,10 +52,20 @@ export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onC
     return () => URL.revokeObjectURL(url)
   }, [screenshot])
 
-  useEffect(() => () => {
-    task.current?.abort()
-    void desktop?.cancelScreenshot().catch(() => undefined)
-  }, [desktop])
+  useEffect(() => {
+    const unsubscribe = desktop?.onCaptureCancelled(() => {
+      task.current?.abort()
+      task.current = undefined
+      setOpen(false)
+      setBusy(false)
+      onCaptureBusy?.(false)
+    })
+    return () => {
+      unsubscribe?.()
+      task.current?.abort()
+      void desktop?.cancelScreenshot().catch(() => undefined)
+    }
+  }, [desktop, onCaptureBusy])
 
   function begin() {
     task.current?.abort()
@@ -138,55 +112,41 @@ export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onC
     }
   }
 
-  async function selectSource(id: string) {
-    if (!desktop || !enabled || disabled || busy) return
-    const run = begin()
-    setSourceId(id)
-    try {
-      const permission = await desktop.prepareScreenshot(id)
-      if (run.signal.aborted) return
-      if (!permission.ok) {
-        setNotice(permission.error.message)
-        setSourceId('')
-        setSources([])
-      }
-    } catch {
-      if (!run.signal.aborted) {
-        setSourceId('')
-        setNotice('Couldn’t prepare the selected source.')
-      }
-    } finally {
-      finish(run)
-    }
-  }
-
   async function capture() {
-    if (!desktop || !sourceId || !enabled || disabled || busy) return
+    if (!desktop || (!onCapture && !sourceId) || !enabled || disabled || task.current) return
     const run = begin()
-    try {
-      const bytes = await takeScreenshot(run.signal)
+    onCaptureNotice?.('')
+    function showProblem(message: string) {
       if (run.signal.aborted) return
-      onChange(bytes)
-      setOpen(false)
-    } catch (error) {
-      if (!run.signal.aborted) {
-        setSources([])
+      if (onCapture) onCaptureNotice?.(message)
+      else {
+        setOpen(true)
         setSourceId('')
-        const denied = error instanceof DOMException && error.name === 'NotAllowedError'
-        const status = denied ? await desktop.screenAccessStatus().catch(() => 'unknown') : 'unknown'
-        if (run.signal.aborted) return
-        if (denied && ((desktop.platform === 'darwin' && status !== 'granted') || desktop.platform === 'win32')) {
-          const message = await openCapturePermission(desktop, 'screen')
-          if (!run.signal.aborted) setNotice(message)
-        } else if (error instanceof DOMException && error.name === 'InvalidStateError') {
-          setNotice('Keep Halo focused when clicking Capture, then try again.')
-        } else {
-          setNotice('Couldn’t capture the selected source. Close this dialog and choose it again.')
-        }
+        setSources([])
+        setNotice(message)
       }
+    }
+    flushSync(() => {
+      setOpen(false)
+      onCaptureBusy?.(true)
+    })
+    try {
+      const result = await (onCapture ? desktop.captureAssistantDisplay() : desktop.captureScreenshot(sourceId))
+      if (run.signal.aborted) return
+      if (!result.ok) {
+        const message = result.error.permission ? await openCapturePermission(desktop, 'screen') : result.error.message
+        showProblem(message)
+        return
+      }
+      if (onCapture) onCapture(result.value)
+      else onChange?.(result.value)
+    } catch {
+      showProblem(onCapture ? 'Couldn’t capture the display. Try again.' : 'Couldn’t capture the selected source. Refresh the list and try again.')
     } finally {
-      if (!run.signal.aborted) void desktop.cancelScreenshot().catch(() => undefined)
-      finish(run)
+      if (task.current === run) {
+        onCaptureBusy?.(false)
+        finish(run)
+      }
     }
   }
 
@@ -201,7 +161,7 @@ export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onC
       const image = await createImageBitmap(file)
       try {
         const bytes = await normalizeImage(image, image.width, image.height)
-        if (!run.signal.aborted) onChange(bytes)
+        if (!run.signal.aborted) onChange?.(bytes)
       } finally {
         image.close()
       }
@@ -212,11 +172,16 @@ export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onC
     }
   }
 
+  const captureTip = !enabled ? 'Choose a connected Gemini model to answer from a screenshot.' :
+    onCapture ? 'Capture this entire display and send it to Google Gemini for an answer.' : 'Capture one screen or window and review it before sending.'
+
   return (
-    <div className="screenshot-tools">
+    <div className={onCapture ? undefined : 'screenshot-tools'}>
+      {onCapture ? <IconButton label="Answer from screenshot" tooltip={captureTip} disabled={!desktop || !enabled || disabled || busy}
+        onClick={() => void capture()}><ScanLine size={15} aria-hidden="true" /></IconButton> : <>
       <div className="button-row">
-        <Button disabled={!desktop || !enabled || disabled || busy} onClick={() => void chooseSource()}><ScanLine size={16} aria-hidden="true" />Capture screenshot</Button>
-        <Button disabled={!enabled || disabled || busy} onClick={() => input.current?.click()}><ImagePlus size={16} aria-hidden="true" />Attach image</Button>
+        <Button tooltip={captureTip} disabled={!desktop || !enabled || disabled || busy} onClick={() => void chooseSource()}><ScanLine size={16} aria-hidden="true" />Capture screenshot</Button>
+        <Button tooltip="Attach a local PNG or JPEG to the next message." disabled={!enabled || disabled || busy} onClick={() => input.current?.click()}><ImagePlus size={16} aria-hidden="true" />Attach image</Button>
         <input ref={input} type="file" accept="image/jpeg,image/png" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
@@ -226,16 +191,17 @@ export function ScreenshotControls({ desktop, enabled, disabled, screenshot, onC
       <div className="screenshot-preview" data-attached={!!screenshot}>
         {screenshot && preview && <img src={preview} alt="Screenshot to send" width={88} height={56} />}
         <p>{screenshot ? 'This screenshot will be sent to Google (Gemini) with your message.' : 'Screenshots are sent only when you attach one and click Send with Google (Gemini) selected.'}</p>
-        {screenshot && <IconButton label="Remove screenshot" disabled={disabled} onClick={() => onChange(undefined)}><X size={16} aria-hidden="true" /></IconButton>}
+        {screenshot && <IconButton label="Remove screenshot" disabled={disabled} onClick={() => onChange?.(undefined)}><X size={16} aria-hidden="true" /></IconButton>}
       </div>
       <p className="provider-feedback" role="status">{open ? '' : notice}</p>
-      <Dialog open={open} title="Choose a screen or window" description="Halo takes one still image of the selected source. Review the screenshot before sending it." onClose={close}
-        footer={<><Button onClick={close}>Cancel</Button>{desktop && <Button onClick={() => void openCapturePermission(desktop, 'screen').then(setNotice)}>Screen permissions</Button>}<Button variant="primary" disabled={busy || !sourceId || !sources.length} onClick={() => void capture()}>Capture</Button></>}>
+      <Dialog open={open} className="quick-capture-dialog" title="Choose a screen or window" description="Halo takes one still image of the selected source. Review the screenshot before sending it." onClose={close}
+        footer={<><Button onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void chooseSource()}>Refresh sources</Button>{desktop && <Button onClick={() => void openCapturePermission(desktop, 'screen').then(setNotice)}>Screen permissions</Button>}<Button variant="primary" disabled={busy || !sourceId || !sources.length} onClick={() => void capture()}>Capture</Button></>}>
         <div className="screenshot-picker">
-          <Select label="Source" options={sources} value={sourceId} onChange={id => void selectSource(id)} disabled={busy} />
+          <Select label="Source" options={sources} value={sourceId} onChange={setSourceId} disabled={busy} />
           <p className="provider-feedback" role="status">{notice || (busy ? 'Waiting for screen capture…' : '')}</p>
         </div>
       </Dialog>
+      </>}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { safeStorage } from 'electron'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { isProvider, isSessionMode, MAX_CONVERSATION_MESSAGES, MAX_PROMPT_LENGTH, MAX_REPLY_LENGTH, MAX_SCREENSHOT_BYTES, MAX_CONTEXT_EXCERPTS } from '../shared.js'
+import { isProvider, MAX_CONVERSATION_MESSAGES, MAX_PROMPT_LENGTH, MAX_REPLY_LENGTH, MAX_SCREENSHOT_BYTES, MAX_CONTEXT_EXCERPTS } from '../shared.js'
 import type { KeyStatus, Provider, ProviderModel, ProviderStatus, ReplyRequest, Result, ReplyContext } from '../shared.js'
 import { contextWithinBudget } from '../context-engine.js'
 import { generateReply, ProviderError, providerFailure, transcribeGroq, verifyChatModels } from './provider-api.js'
@@ -32,18 +32,10 @@ export function isReplyRequest(value: unknown): value is ReplyRequest {
   if (value.context === undefined) return true
   const context = value.context
   if (!isRecord(context) || typeof context.style !== 'string' || !['standard', 'summary', 'actions'].includes(context.style) ||
-      !Array.isArray(context.excerpts) || context.excerpts.length > MAX_CONTEXT_EXCERPTS) return false
+      context.answerInstructions !== undefined || !Array.isArray(context.excerpts) || context.excerpts.length > MAX_CONTEXT_EXCERPTS) return false
   if (!context.excerpts.every((source: unknown) => isRecord(source) &&
     (source.kind === 'transcript' || source.kind === 'document' || source.kind === 'memory') &&
     typeof source.label === 'string' && typeof source.text === 'string')) return false
-  const mode = context.mode
-  if (mode !== undefined) {
-    if (!isRecord(mode) || !isSessionMode(mode.id)) return false
-    const custom = mode.custom
-    if (custom !== undefined && (mode.id !== 'custom' || !isRecord(custom) ||
-        typeof custom.instructions !== 'string' || custom.instructions.length > 1_000 ||
-        (custom.length !== 'brief' && custom.length !== 'standard' && custom.length !== 'detailed'))) return false
-  }
   return contextWithinBudget(context as ReplyContext, messages)
 }
 

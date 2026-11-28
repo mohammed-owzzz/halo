@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "main": "dist/desktop/main.js",
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit",
@@ -16,8 +18,10 @@
   },
   "dependencies": {
     "lucide-react": "^0.577.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "word-extractor": "1.0.4"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

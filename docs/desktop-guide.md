@@ -4,7 +4,7 @@ Halo 0.1.0 release candidate covering Iterations 11 and 12.
 
 ## Run locally
 
-Use a supported Node.js LTS release compatible with Vite 8 and npm. Node.js 22.12+ or 24 LTS is recommended.
+Use Node.js 24 LTS and npm.
 
 ```sh
 npm ci
@@ -25,13 +25,21 @@ Halo requests microphone access when you start recording. When a capture permiss
 
 ## Floating assistant and shortcuts
 
-Choose **Floating assistant** in the workspace toolbar. Use the top-right buttons to expand, compact, pin or close the window. The native title bar moves the window and its edge resizes it. Compact and expanded layouts share the same in-memory conversation. The main workspace has its own chat and handles screen and audio capture.
+Choose **Floating assistant** in the workspace toolbar. Use the top-right buttons to expand, compact, pin or close the window. The native title bar moves the window and its edge resizes it. Compact and expanded layouts share the same in-memory conversation. The main workspace has its own chat and includes controls to review a screenshot or transcript before sending.
+
+**Keep on top** pins the floating assistant above ordinary windows on macOS and Windows. On macOS, leave Stealth Mode off for fullscreen Spaces. On Windows, use a maximized or borderless fullscreen app for the normal desktop overlay.
 
 The default global shortcuts are **Cmd/Ctrl + Shift + Space** for the floating assistant and **Cmd/Ctrl + Shift + K** for the command palette. Change or turn them off in **Settings → Window and shortcuts**. The settings display whether the operating system accepted each shortcut. Use **Cmd/Ctrl + K** inside the workspace to open the palette and **Cmd/Ctrl + Enter** in a message field to send.
 
+### Quick answers in the floating assistant
+
+- Click the screenshot icon with a connected Gemini model. Halo captures the entire display containing the floating assistant, sends one still image to Gemini, and displays the answer in the floating window.
+- Connect a Groq Cloud key for transcription and select any connected reply model. Click the audio icon to start recording your microphone. Click it again to stop, finish transcription, and answer in the floating window.
+- The model looks for the clearest question and can ask for clarification when the content is hard to read or hear. Closing, hiding, or minimizing the floating assistant cancels an active capture.
+
 ## Presenter Mode
 
-Before sharing, choose **Presenter Mode** in the toolbar or **Start Presenter Mode** in the command palette. Confirm to stop Halo’s capture and active reply, clear the in-memory Sessions transcript, and hide the floating assistant. **Minimize Halo** puts the workspace away. In the meeting app, choose the window you want to share.
+Before sharing, choose **Presenter Mode** in the toolbar or **Start Presenter Mode** in the command palette. Confirm to stop Halo’s capture and active reply, clear the unsaved transcript, and hide the floating assistant. **Minimize Halo** puts the workspace away. In the meeting app, choose the window you want to share.
 
 After sharing, reopen Halo from the Dock on macOS or the taskbar on Windows and choose **End Presenter Mode**. Capture and replies require a new action after you exit.
 
@@ -39,7 +47,7 @@ After sharing, reopen Halo from the Dock on macOS or the taskbar on Windows and 
 
 Open **Settings → Stealth Mode** to apply native capture protection to the workspace and floating assistant. The setting starts off each time Halo launches. Assign an optional global shortcut in **Settings → Window and shortcuts**. Use the floating assistant shortcut to hide its window when needed.
 
-While Stealth Mode is active, the cursor hides after 800 ms of inactivity over the floating assistant. It returns when you move the mouse, leave the window or turn off Stealth Mode.
+While Stealth Mode is active, the cursor hides immediately over the floating assistant's content. It returns when you move outside that area or turn off Stealth Mode.
 
 Windows 10 version 2004 and later can exclude Halo from supported desktop capture paths. Older Windows builds can mask its window. macOS applies window protection for compatible capture paths. ScreenCaptureKit can still capture Halo, so share the intended window or hide the floating assistant. Linux has no capture protection in this build.
 
@@ -50,7 +58,7 @@ To exercise one capture path with synthetic windows, run `npm run build` followe
 ## Review
 
 - Open **Floating assistant** from the workspace toolbar, then open it again to focus the existing window. Close the preview from its own controls.
-- In **Components**, select a session mode with the mouse or keyboard. Use the arrow keys, Home, End and typeahead to navigate. Enter selects and Escape dismisses the list.
+- In **Assistant**, use the provider or audio-source picker to check keyboard selection.
 - Try the switch, apply the preview with a blank session name and close the error dialog. Enter an example name and apply it again. Reset the controls and cancel the confirmation to preserve them. Confirm the reset to restore the defaults.
 - Resize the window or enable reduced motion at the OS level to review the responsive layout and shared motion settings.
 
@@ -66,10 +74,12 @@ Halo stores keys through the operating system's encryption when available. Other
 ## Record a session
 
 1. Connect a **Groq Cloud** key in **Settings**.
-2. In **Sessions**, choose an audio source and select **Record audio**. Grant microphone access if the OS asks.
+2. In **Assistant**, choose an audio source and select **Record audio**. Grant microphone access if the OS asks.
 3. Speak and watch the transcript update. Select **Stop** to finish the current segment and drain pending work.
 
-Halo sends short audio segments containing audible input to Groq Cloud. It holds the transcript in memory in the Sessions view. Choose **Use in Assistant** after stopping to attach transcript excerpts. Leaving Sessions cancels pending uploads and clears the session view. System audio is exposed on Windows through Electron loopback. Microphone is the source available on macOS and Linux in this iteration.
+Halo sends short audio segments containing audible input to Groq Cloud. It holds the transcript in memory in the Assistant view. Choose **Attach transcript** after stopping to attach transcript excerpts. Leaving Assistant stops recording and clears the unsaved transcript.
+
+**System audio** is available on Windows and macOS 15 or later. Use the packaged Halo app on macOS and confirm the system picker when it opens. Grant Halo access under **System Audio Recording Only** if prompted. On Windows, Halo starts audio loopback after you choose **Record audio**. Halo discards the temporary video track and sends only audio for transcription. The microphone remains available on older macOS releases.
 
 ## Ask about a screenshot
 
@@ -81,29 +91,20 @@ Halo keeps the screenshot in memory and sends it only with the current message. 
 
 ## Review reply context
 
-In **Assistant**, open **Review context** to inspect the recent turns and reference excerpts that will be sent with your prompt. You can exclude conversation history, remove reference sources, or choose a summary or action checklist. Use **Attach text file** to add a TXT or Markdown document. Once a reply succeeds, Halo removes the attachments from the draft. **New conversation** clears the active provider’s in-memory thread.
+In **Assistant**, open **Review context** to inspect recent turns and draft attachments. You can exclude conversation history or remove attachments. Use **Attach text file** to add a TXT or Markdown document for one question. Once a reply succeeds, Halo removes the attachments from the draft. **New chat** clears the active provider’s in-memory thread.
 
-Halo keeps short text documents intact when they fit the context budget and selects bounded excerpts from longer sources on the device. The selected provider receives the prompt, chosen excerpts and enabled conversation history. Session modes are available in Assistant and Sessions. Persistent knowledge is a later milestone.
+Halo keeps short text documents intact when they fit the context budget and selects bounded excerpts from longer sources on the device. The selected provider receives the prompt, chosen excerpts and enabled conversation history.
 
-## Session modes and notes
+## Answer a transcribed question
 
-Choose General assistant, Meeting, Interview mode, Study, Presentation or Custom in **Assistant** or **Sessions**. Each provider and mode has a separate in-memory chat. **Custom mode settings** accepts a name, instructions, a preferred provider, reply format and length, and a chat-history preference.
+After recording in **Assistant**, review the transcript and choose **Answer transcribed question**. Halo sends the latest transcript excerpt to the selected reply provider and displays the answer in the current chat.
 
-After recording, choose **Prepare notes** to open a separate conversation with the transcript attached and a mode-specific prompt ready to review. Meeting notes request decisions and action items when supported by the excerpts. Choose **Send** yourself to share the selected context with the configured provider. **Return to mode chat** leaves the session conversation.
+## Add knowledge and set answer instructions
 
-History and Knowledge still use sample data. Persistent history is a later milestone.
+- In **Knowledge**, choose **Upload documents** for PDF, DOC or DOCX up to 10 MB, or UTF-8 TXT or Markdown up to 128 KB. Scanned PDFs need searchable text from OCR. To enter text directly, use **Knowledge text** and choose **Add text**.
+- Under **Answer instructions**, enter your preferences and choose **Save instructions**. For example, enter “Use my resume when answering about my experience” or “Keep replies short and concise.” Instructions also apply with an empty source list. Clear the field and save to remove them.
+- Ask your question in **Assistant**. Halo selects excerpts automatically. Use **Remove** in Knowledge to stop using a saved source in new questions.
 
-Run the provider tests after building with `node --test tests/*.test.mjs`.
+Halo extracts text locally and stores it with your instructions in its unencrypted SQLite database. When you ask a question, the selected AI provider can receive saved instructions and document excerpts as context.
 
-See [PROJECT.md](PROJECT.md) for scope, [TEST_REPORT.md](TEST_REPORT.md) for the checks actually executed and [PROGRESS.md](PROGRESS.md) for remaining work.
-
-## Save and reuse local records
-
-- In Assistant, choose **Save chat** after a reply. In Sessions, stop recording and choose **Save transcript**. Saved records appear in **History**.
-- In **Knowledge**, create a document, instruction, project, prepared story or voice profile. **Import text** accepts UTF-8 TXT or Markdown up to 128 KB. Use **Save writing example** in Assistant to edit a generated answer and save your preferred wording for later retrieval.
-- In Assistant, draft a prompt and choose **Find saved context** to retrieve the voice profile and matching references, including writing examples. Review and remove excerpts before sending. **Use in Assistant** attaches an individual saved record.
-- Search by title or text and filter by record type. Export an individual record as TXT or Markdown or export a whole collection as JSON. Confirm deletion of an individual record or clear either collection. This does not delete separate exports, active copies in memory, operating system backups or provider-side data.
-
-Saved records are stored in a local SQLite database in Halo’s app data directory. The database is not encrypted by Halo. Halo saves only when requested and sends excerpts only when you submit a prompt with those excerpts attached.
-
-See [RELEASE_NOTES.md](RELEASE_NOTES.md) for the end-to-end test checklist and the release candidate’s verification status.
+See [RELEASE_NOTES.md](../RELEASE_NOTES.md) for the end-to-end test checklist and the release candidate’s verification status.

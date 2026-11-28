@@ -10,9 +10,10 @@ ipcRenderer.on('workspace:command', (_event, command) => {
 contextBridge.exposeInMainWorld('haloDesktop', Object.freeze({
   platform: process.platform,
   listLibrary: (group, query, kind) => ipcRenderer.invoke('library:list', group, query, kind),
-  findLibraryReferences: (query) => ipcRenderer.invoke('library:references', query),
   getLibrary: (id) => ipcRenderer.invoke('library:get', id),
   saveLibrary: (input, id) => ipcRenderer.invoke('library:save', input, id),
+  getAnswerInstructions: () => ipcRenderer.invoke('knowledge:instructions'),
+  setAnswerInstructions: (value) => ipcRenderer.invoke('knowledge:instructions-save', value),
   importLibrary: () => ipcRenderer.invoke('library:import'),
   exportLibraryGroup: (group) => ipcRenderer.invoke('library:export-group', group),
   exportLibrary: (id) => ipcRenderer.invoke('library:export', id),
@@ -54,11 +55,16 @@ contextBridge.exposeInMainWorld('haloDesktop', Object.freeze({
   audioCapabilities: () => ipcRenderer.invoke('audio:capabilities'),
   beginAudio: (id, source) => ipcRenderer.invoke('audio:begin', id, source),
   transcribeAudio: (id, bytes) => ipcRenderer.invoke('audio:transcribe', id, bytes),
+  onCaptureCancelled: (listener) => {
+    const receive = () => listener()
+    ipcRenderer.on('capture:cancel', receive)
+    return () => ipcRenderer.removeListener('capture:cancel', receive)
+  },
   endAudio: (id) => ipcRenderer.invoke('audio:end', id),
   screenshotSources: () => ipcRenderer.invoke('screen:sources'),
-  prepareScreenshot: (sourceId) => ipcRenderer.invoke('screen:prepare', sourceId),
+  captureScreenshot: (sourceId) => ipcRenderer.invoke('screen:capture', sourceId),
+  captureAssistantDisplay: () => ipcRenderer.invoke('screen:capture-assistant-display'),
   cancelScreenshot: () => ipcRenderer.invoke('screen:cancel'),
-  screenAccessStatus: () => ipcRenderer.invoke('screen:status'),
   onReplyUpdate: (listener) => {
     const receive = (_event, update) => listener(update)
     ipcRenderer.on('provider:delta', receive)

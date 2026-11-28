@@ -7,5 +7,5 @@
     "outDir": "dist",
     "noEmit": false
   },
-  "include": ["src/desktop/main.ts", "src/shared.ts"]
+  "include": ["src/desktop/main.ts", "src/desktop/document-extractor.ts", "src/shared.ts", "src/quick-capture.ts"]
 }

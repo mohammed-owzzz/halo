@@ -20,6 +20,8 @@ type Capture = {
   queue: Blob[]
   sending: boolean
   stopping: boolean
+  transcript: string
+  onComplete?: (transcript: string) => void
 }
 
 function releaseMedia(run: Capture) {
@@ -55,8 +57,15 @@ export function useAudioCapture(desktop?: DesktopBridge) {
     if (!desktop) return
     let mounted = true
     void desktop.audioCapabilities().then(value => { if (mounted) setSystemAudio(value.systemAudio) }).catch(() => undefined)
+    const unsubscribe = desktop.onCaptureCancelled(() => {
+      const run = current.current
+      if (!run) return
+      closeRun(run)
+      setNotice('Recording stopped when the assistant was hidden.')
+    })
     return () => {
       mounted = false
+      unsubscribe()
       const run = current.current
       if (!run) return
       current.current = undefined
@@ -74,7 +83,9 @@ export function useAudioCapture(desktop?: DesktopBridge) {
   }
 
   function finishIfReady(run: Capture) {
-    if (run.stopping && !run.recorder && !run.sending && run.queue.length === 0) closeRun(run)
+    if (!run.stopping || run.recorder || run.sending || run.queue.length) return
+    closeRun(run)
+    run.onComplete?.(run.transcript)
   }
 
   async function sendQueued(run: Capture) {
@@ -98,7 +109,10 @@ export function useAudioCapture(desktop?: DesktopBridge) {
         closeRun(run)
         return
       }
-      if (result.value) setTranscript(previous => [previous, result.value].filter(Boolean).join('\n').slice(-MAX_TRANSCRIPT_LENGTH))
+      if (result.value) {
+        run.transcript = [run.transcript, result.value].filter(Boolean).join('\n').slice(-MAX_TRANSCRIPT_LENGTH)
+        setTranscript(run.transcript)
+      }
     } catch {
       if (current.current !== run) return
       setNotice('Couldn’t transcribe the audio segment. Recording stopped.')
@@ -169,7 +183,7 @@ export function useAudioCapture(desktop?: DesktopBridge) {
       setNotice('Audio recording isn’t supported in this environment.')
       return
     }
-    const run: Capture = { id: crypto.randomUUID(), queue: [], sending: false, stopping: false }
+    const run: Capture = { id: crypto.randomUUID(), queue: [], sending: false, stopping: false, transcript: '' }
     current.current = run
     setPhase('starting')
     setNotice('')
@@ -185,7 +199,7 @@ export function useAudioCapture(desktop?: DesktopBridge) {
       }
       const input = source === 'microphone'
         ? await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-        : await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
+        : await navigator.mediaDevices.getDisplayMedia({ audio: true, video: { displaySurface: 'monitor' } })
       for (const track of input.getVideoTracks()) {
         track.stop()
         input.removeTrack(track)
@@ -196,7 +210,10 @@ export function useAudioCapture(desktop?: DesktopBridge) {
       }
       run.stream = input
       const track = input.getAudioTracks()[0]
-      if (!track || track.readyState !== 'live') throw new DOMException('Audio track unavailable.', 'NotFoundError')
+      if (!track || track.readyState !== 'live') {
+        const possiblyDenied = source === 'system' && desktop.platform === 'darwin'
+        throw new DOMException('Audio track unavailable.', possiblyDenied ? 'NotAllowedError' : 'NotFoundError')
+      }
       track.addEventListener('ended', () => {
         if (current.current !== run) return
         setNotice('The audio source disconnected.')
@@ -216,17 +233,20 @@ export function useAudioCapture(desktop?: DesktopBridge) {
     } catch (error) {
       if (current.current !== run) return
       const denied = error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)
-      const message = denied ? await openCapturePermission(desktop, source === 'microphone' ? 'microphone' : 'screen') : captureError(error, source)
+      const message = denied ? await openCapturePermission(desktop, source === 'microphone' ? 'microphone' : 'system-audio') : captureError(error, source)
       if (current.current !== run) return
       setNotice(message)
       closeRun(run)
     }
   }
 
-  return { source, setSource, systemAudio, phase, notice, transcript, elapsed, start, stop: () => {
+  return { source, setSource, systemAudio, phase, notice, transcript, elapsed, start, stop: (onComplete?: (transcript: string) => void) => {
     const run = current.current
     if (!run) return
     if (phase === 'starting') closeRun(run)
-    else stopRun(run)
+    else if (!run.stopping) {
+      run.onComplete = onComplete
+      stopRun(run)
+    }
   } }
 }

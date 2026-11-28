@@ -1,5 +1,5 @@
 import { MAX_CONTEXT_CHARACTERS, MAX_CONTEXT_EXCERPTS, MAX_EXCERPT_LENGTH } from './shared.js'
-import type { ContextExcerpt, ConversationMessage, ReplyContext, ReplyStyle, ModeContext } from './shared.js'
+import type { ContextExcerpt, ConversationMessage, ReplyContext, ReplyStyle } from './shared.js'
 
 export type LocalContextSource = { id: string; kind: 'transcript' | 'document'; label: string; text: string }
 export const MAX_LOCAL_SOURCES = MAX_CONTEXT_EXCERPTS - 1
@@ -57,13 +57,12 @@ export function buildReplyContext(
   sources: readonly LocalContextSource[],
   includeHistory: boolean,
   style: ReplyStyle,
-  mode?: ModeContext,
 ): { messages: ConversationMessage[]; context: ReplyContext } {
   const current: ConversationMessage = { role: 'user', text: prompt.trim() }
   const excerpts: ContextExcerpt[] = []
   const seen = new Set<string>()
   const focus = words(current.text)
-  let remaining = MAX_CONTEXT_CHARACTERS - current.text.length - (mode?.custom?.instructions.length ?? 0)
+  let remaining = MAX_CONTEXT_CHARACTERS - current.text.length
 
   function include(kind: ContextExcerpt['kind'], label: string, text: string) {
     const name = label.slice(0, 120)
@@ -94,7 +93,7 @@ export function buildReplyContext(
     include('memory', 'Earlier conversation excerpts', older)
   }
 
-  return { messages: [...recent, current], context: { style, excerpts, ...(mode ? { mode } : {}) } }
+  return { messages: [...recent, current], context: { style, excerpts } }
 }
 
 export function contextWithinBudget(context: ReplyContext, messages: readonly ConversationMessage[]) {
@@ -102,5 +101,27 @@ export function contextWithinBudget(context: ReplyContext, messages: readonly Co
     context.excerpts.every(source => source.label.length <= 120 && source.text.length <= MAX_EXCERPT_LENGTH) &&
     messages.reduce((length, message) => length + message.text.length, 0) +
       context.excerpts.reduce((length, source) => length + source.label.length + source.text.length, 0) +
-      (context.mode?.custom?.instructions.length ?? 0) <= MAX_CONTEXT_CHARACTERS
+      (context.answerInstructions?.length ?? 0) <= MAX_CONTEXT_CHARACTERS
+}
+
+export function applySavedKnowledge(
+  messages: ConversationMessage[], context: ReplyContext, instructions: string,
+  sources: readonly LocalContextSource[], question: string,
+) {
+  const result: ReplyContext = { style: context.style, excerpts: [...context.excerpts] }
+  if (instructions) result.answerInstructions = instructions
+  const turns = [...messages]
+  while (turns.length > 1 && !contextWithinBudget(result, turns)) turns.splice(0, 2)
+  while (result.excerpts.length && !contextWithinBudget(result, turns)) result.excerpts.pop()
+  const reference = buildReplyContext(question, [], sources, false, 'standard')
+  for (const excerpt of reference.context.excerpts) {
+    if (result.excerpts.some(item => item.label === excerpt.label && item.text === excerpt.text)) continue
+    const excerpts = result.excerpts.filter(item => item.kind !== 'memory')
+    if (excerpts.length >= MAX_CONTEXT_EXCERPTS) break
+    const candidate = { ...result, excerpts: [...result.excerpts, excerpt] }
+    if (!contextWithinBudget(candidate, turns)) candidate.excerpts = [...excerpts, excerpt]
+    while (turns.length > 1 && !contextWithinBudget(candidate, turns)) turns.splice(0, 2)
+    if (contextWithinBudget(candidate, turns)) result.excerpts = candidate.excerpts
+  }
+  return { messages: turns, context: result }
 }

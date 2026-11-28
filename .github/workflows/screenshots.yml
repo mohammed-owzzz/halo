@@ -34,7 +34,7 @@ jobs:
             const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })
             await page.goto('http://127.0.0.1:4173')
             const nav = page.getByRole('navigation', { name: 'Main navigation' })
-            for (const [name, file] of [['Home', 'home'], ['Assistant', 'assistant'], ['Sessions', 'sessions'], ['Knowledge', 'knowledge']]) {
+            for (const [name, file] of [['Home', 'home'], ['Assistant', 'assistant'], ['Settings', 'settings'], ['Knowledge', 'knowledge']]) {
               await nav.getByRole('button', { name, exact: true }).click()
               await page.getByRole('heading', { name, level: 1, exact: true }).waitFor()
               await page.screenshot({ path: `screenshots/halo-${file}.png`, animations: 'disabled' })

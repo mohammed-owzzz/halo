@@ -2,7 +2,7 @@ import type { CapturePermission } from '../shared.js'
 
 export function permissionSettingsUrls(platform: string, permission: CapturePermission): string[] {
   if (platform === 'darwin') {
-    const pane = permission === 'screen' ? 'Privacy_ScreenCapture' : 'Privacy_Microphone'
+    const pane = permission === 'microphone' ? 'Privacy_Microphone' : 'Privacy_ScreenCapture'
     return [
       `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?${pane}`,
       `x-apple.systempreferences:com.apple.preference.security?${pane}`,

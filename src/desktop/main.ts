@@ -1,21 +1,23 @@
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, screen, session, shell, systemPreferences } from 'electron'
-import type { DesktopCapturerSource, IpcMainInvokeEvent } from 'electron'
+import type { DesktopCapturerSource, IpcMainInvokeEvent, NativeImage, WebContents } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { basename, extname, join } from 'node:path'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { open, rename, rm, writeFile } from 'node:fs/promises'
+import { rename, rm, writeFile } from 'node:fs/promises'
+import { extractKnowledgeDocument, KNOWLEDGE_EXTENSIONS } from './document-import.js'
+import { applySavedKnowledge } from '../context-engine.js'
 import { LocalLibrary, validateLibraryInput } from './local-library.js'
 import { release } from 'node:os'
 import { ProviderService, isReplyRequest, isRequestId } from './provider-service.js'
-import { AudioSession } from './audio-session.js'
+import { AudioSession, supportsSystemAudio } from './audio-session.js'
 import { ScreenSelection } from './screen-selection.js'
 import { permissionSettingsUrls } from './permission-settings.js'
 import { PresenterMode, PRESENTER_BLOCKED } from './presenter-mode.js'
 import { StealthController } from './stealth-controller.js'
 import { DesktopSettings } from './desktop-preferences.js'
 import type { LibraryGroup, Result, WorkspaceCommand } from '../shared.js'
-import { APP_NAME, LIBRARY_LIMIT, LIBRARY_TITLE_LIMIT, MAX_PROMPT_LENGTH, isLibraryKind, isProvider, isShortcut } from '../shared.js'
+import { APP_NAME, LIBRARY_TITLE_LIMIT, MAX_ANSWER_INSTRUCTIONS, MAX_SCREENSHOT_BYTES, isLibraryKind, isProvider, isShortcut } from '../shared.js'
 
 const index = new URL('../renderer/index.html', import.meta.url)
 const iconPath = fileURLToPath(new URL('./halo-icon.png', index))
@@ -29,20 +31,82 @@ let desktopSettings: DesktopSettings
 let localLibrary: LocalLibrary | undefined
 let replyOwner: { id: string; contentsId: number } | undefined
 const audio = new AudioSession()
-const screenshots = new ScreenSelection<DesktopCapturerSource>()
-let sourceListVersion = 0
+type ScreenState = { selection: ScreenSelection<DesktopCapturerSource>; version: number }
+const screenStates = new Map<number, ScreenState>()
+let audioOwner: { contentsId: number; id: string } | undefined
 
-function clearScreenshots() {
-  sourceListVersion++
-  screenshots.clear()
+function screenState(contentsId: number) {
+  let state = screenStates.get(contentsId)
+  if (!state) {
+    state = { selection: new ScreenSelection(), version: 0 }
+    screenStates.set(contentsId, state)
+  }
+  return state
 }
+
+function clearScreenshots(contentsId: number) {
+  const state = screenStates.get(contentsId)
+  if (state) {
+    state.version++
+    state.selection.clear()
+  }
+}
+
+function screenshotUnavailable(message: string): Result<Uint8Array> {
+  const status = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : undefined
+  const blocked = status === 'denied' || status === 'restricted'
+  return { ok: false, error: { message: blocked ? 'macOS blocked screen capture.' : message, permission: blocked ? 'screen' : undefined } }
+}
+
+function screenshotBytes(image: NativeImage | undefined, missingImageMessage: string): Result<Uint8Array> {
+  if (!image || image.isEmpty()) return screenshotUnavailable(missingImageMessage)
+  let bytes = image.toJPEG(86)
+  if (bytes.length > MAX_SCREENSHOT_BYTES) bytes = image.toJPEG(65)
+  if (!bytes.length || bytes.length > MAX_SCREENSHOT_BYTES) return screenshotUnavailable('The screenshot could not be prepared within the image size limit.')
+  return { ok: true, value: Uint8Array.from(bytes) }
+}
+
+function endOwnedAudio(contentsId: number, id?: string) {
+  if (audioOwner?.contentsId !== contentsId || (id !== undefined && audioOwner?.id !== id)) return
+  if (audio.source === 'system' && useMacAudioPicker) setMacAudioPicker(false)
+  audio.end(audioOwner.id)
+  audioOwner = undefined
+}
+
+function resetCapture(contentsId: number) {
+  clearScreenshots(contentsId)
+  screenStates.delete(contentsId)
+  endOwnedAudio(contentsId)
+}
+
+function trustedCaptureFrame(contents: WebContents | null, url: string) {
+  return !!contents && ((contents === workspace?.webContents && url === index.href) ||
+    (contents === assistant?.webContents && url === assistantEntry.href))
+}
+
+function trustedPermissionFrame(contents: WebContents, requestingUrl?: string) {
+  const documentUrl = contents.getURL()
+  return trustedCaptureFrame(contents, documentUrl) &&
+    (!requestingUrl || requestingUrl === documentUrl || requestingUrl === index.href)
+}
+
 const presenter = new PresenterMode(() => {
-  audio.end()
-  clearScreenshots()
+  if (audioOwner) endOwnedAudio(audioOwner.contentsId)
+  for (const id of screenStates.keys()) clearScreenshots(id)
   providers.stop()
   if (assistant && !assistant.isDestroyed()) assistant.hide()
 })
-const systemAudioSupported = process.platform === 'win32'
+const systemAudioSupported = supportsSystemAudio(process.platform, process.getSystemVersion?.() ?? '')
+const useMacAudioPicker = process.platform === 'darwin' && systemAudioSupported
+
+function setMacAudioPicker(enabled: boolean) {
+  session.defaultSession.setDisplayMediaRequestHandler((_request, respond) => respond({}), { useSystemPicker: enabled })
+}
+
+function matchingScreenSource(sources: DesktopCapturerSource[], displayId: number) {
+  return sources.find(source => source.display_id === String(displayId)) ??
+    (sources.length === 1 && !sources[0].display_id && screen.getAllDisplays().length === 1 ? sources[0] : undefined)
+}
 
 app.setName(APP_NAME)
 
@@ -55,7 +119,6 @@ function createWindow(surface: 'workspace' | 'assistant') {
     height: compact ? 540 : 760,
     minWidth: compact ? 320 : 600,
     minHeight: compact ? 350 : 520,
-    alwaysOnTop: compact && desktopSettings.readState().alwaysOnTop,
     show: false,
     backgroundColor: '#080808',
     webPreferences: {
@@ -71,6 +134,7 @@ function createWindow(surface: 'workspace' | 'assistant') {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   stealth.reassert(window)
+  if (compact) applyAssistantPin(window)
   window.on('closed', publishStealth)
   window.once('ready-to-show', () => { if (!compact || !presenter.active) window.show() })
   publishStealth()
@@ -89,7 +153,19 @@ function publishStealth() {
 
 function setStealth(enabled: boolean) {
   stealth.set(enabled)
+  if (assistant && !assistant.isDestroyed()) applyAssistantPin(assistant)
   return publishStealth()
+}
+
+function applyAssistantPin(window: BrowserWindow) {
+  const pinned = desktopSettings.readState().alwaysOnTop
+  if (window.isAlwaysOnTop() !== pinned) window.setAlwaysOnTop(pinned)
+  if (process.platform === 'darwin') {
+    const fullscreen = pinned && !stealth.probe().enabled
+    if (window.isVisibleOnAllWorkspaces() !== fullscreen) {
+      window.setVisibleOnAllWorkspaces(fullscreen, { visibleOnFullScreen: fullscreen })
+    }
+  }
 }
 
 function createOverlayWindow() {
@@ -104,9 +180,19 @@ function createOverlayWindow() {
   const window = createWindow('assistant')
   assistant = window
   const contentsId = window.webContents.id
-  window.webContents.on('render-process-gone', () => stopReplyOwnedBy(contentsId))
+  window.webContents.on('render-process-gone', () => {
+    stopReplyOwnedBy(contentsId)
+    resetCapture(contentsId)
+  })
+  const cancelCapture = () => {
+    resetCapture(contentsId)
+    if (!window.webContents.isDestroyed()) window.webContents.send('capture:cancel')
+  }
+  window.on('hide', cancelCapture)
+  window.on('minimize', cancelCapture)
   window.once('closed', () => {
     stopReplyOwnedBy(contentsId)
+    resetCapture(contentsId)
     if (assistant === window) assistant = undefined
   })
   return loadWindow(window, assistantEntry)
@@ -153,13 +239,11 @@ function createWorkspace() {
   const contentsId = window.webContents.id
   window.webContents.on('render-process-gone', () => {
     stopReplyOwnedBy(contentsId)
-    audio.end()
-    clearScreenshots()
+    resetCapture(contentsId)
   })
   window.once('closed', () => {
     stopReplyOwnedBy(contentsId)
-    audio.end()
-    clearScreenshots()
+    resetCapture(contentsId)
     workspace = undefined
     presenter.setActive(false)
     if (assistant && !assistant.isDestroyed()) assistant.close()
@@ -221,26 +305,6 @@ async function saveExport(path: string, contents: string) {
   }
 }
 
-async function readLibraryDocument(path: string) {
-  if (!['.txt', '.md'].includes(extname(path).toLowerCase())) throw new Error('Unsupported format.')
-  const file = await open(path, 'r')
-  try {
-    const stats = await file.stat()
-    if (!stats.isFile() || stats.size > LIBRARY_LIMIT) throw new Error('Invalid file size.')
-    const bytes = Buffer.alloc(stats.size + 1)
-    let offset = 0
-    while (offset < bytes.length) {
-      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset)
-      if (!bytesRead) break
-      offset += bytesRead
-    }
-    if (offset !== stats.size) throw new Error('File changed during import.')
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset))
-  } finally {
-    await file.close()
-  }
-}
-
 void app.whenReady().then(() => {
   try {
     mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 })
@@ -258,45 +322,44 @@ void app.whenReady().then(() => {
     stealth: () => setStealth(!stealth.probe().enabled),
   })
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => {
-    if (presenter.active || !contents || contents !== workspace?.webContents || !details.isMainFrame ||
-        (details.requestingUrl || contents.getURL()) !== index.href) return false
-    return permission === 'media' && details.mediaType === 'audio' && audio.source === 'microphone'
+    if (presenter.active || !contents || !details.isMainFrame || !trustedPermissionFrame(contents, details.requestingUrl)) return false
+    return permission === 'media' && details.mediaType === 'audio' &&
+      audioOwner?.contentsId === contents.id && audio.source === 'microphone'
   })
   session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) => {
-    const trustedFrame = contents === workspace?.webContents && details.isMainFrame &&
-      (details.requestingUrl || contents.getURL()) === index.href
-    const microphone = permission === 'media' &&
+    if (presenter.active || !contents || !details.isMainFrame || !trustedPermissionFrame(contents, details.requestingUrl)) {
+      respond(false)
+      return
+    }
+    const ownsAudio = audioOwner?.contentsId === contents.id
+    const microphone = permission === 'media' && ownsAudio &&
       'mediaTypes' in details && Array.isArray(details.mediaTypes) &&
       details.mediaTypes.length === 1 && details.mediaTypes[0] === 'audio' && audio.source === 'microphone'
-    const loopback = permission === 'display-capture' && systemAudioSupported && audio.source === 'system'
-    const screenshot = permission === 'display-capture' && screenshots.authorized
-    respond(!presenter.active && trustedFrame && (microphone || loopback || screenshot))
+    const loopback = permission === 'display-capture' && ownsAudio && systemAudioSupported && audio.source === 'system'
+    respond(microphone || loopback)
   })
 
   session.defaultSession.setDisplayMediaRequestHandler((request, respond) => {
     const frame = request.frame
-    if (presenter.active || !request.userGesture || !request.videoRequested || !frame || frame.parent !== null ||
-        frame.url !== index.href || frame.frameTreeNodeId !== workspace?.webContents.mainFrame.frameTreeNodeId) {
+    const owner = frame?.url === assistantEntry.href ? assistant : workspace
+    const contents = owner?.webContents
+    if (presenter.active || !request.userGesture || !request.videoRequested || !frame || !contents || frame.parent !== null ||
+        !trustedCaptureFrame(contents, frame.url) || frame.frameTreeNodeId !== contents.mainFrame.frameTreeNodeId) {
       respond({})
       return
     }
-    if (!request.audioRequested) {
-      const source = screenshots.take()
-      respond(source ? { video: source } : {})
-      return
-    }
-    if (!systemAudioSupported) {
+    if (!request.audioRequested || process.platform !== 'win32' || audioOwner?.contentsId !== contents.id) {
       respond({})
       return
     }
-    const run = audio.claim('system')
+    const run = audio.claim('system', audioOwner.id)
     if (!run) {
       respond({})
       return
     }
-    const primary = String(screen.getPrimaryDisplay().id)
+    const primary = screen.getPrimaryDisplay().id
     void desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then(sources => {
-      const display = sources.find(source => source.display_id === primary)
+      const display = matchingScreenSource(sources, primary)
       if (!display || !audio.isCurrent(run)) respond({})
       else respond({ video: display, audio: 'loopback' })
     }, () => respond({}))
@@ -310,11 +373,18 @@ void app.whenReady().then(() => {
     return libraryAction(library => library.list(group, query, kind), 'Couldn’t search local records.')()
   })
 
-  ipcMain.handle('library:references', (event, ...args: unknown[]) => {
+  ipcMain.handle('knowledge:instructions', (event, ...args: unknown[]) => {
+    requireWindow(event, workspace, index, args)
+    return libraryAction(library => library.answerInstructions(), 'Couldn’t read answer instructions.')()
+  })
+
+  ipcMain.handle('knowledge:instructions-save', (event, ...args: unknown[]) => {
     requireWindow(event, workspace, index, args, 1)
-    const [query] = args
-    if (typeof query !== 'string' || query.length > MAX_PROMPT_LENGTH) throw new Error('Invalid search.')
-    return libraryAction(library => library.references(query), 'Couldn’t find local references.')()
+    const [value] = args
+    if (typeof value !== 'string' || value.length > MAX_ANSWER_INSTRUCTIONS || value.includes('\0')) {
+      return { ok: false, error: { message: 'Answer instructions are too long or contain invalid text.' } }
+    }
+    return libraryAction(library => library.saveAnswerInstructions(value.trim()), 'Couldn’t save answer instructions.')()
   })
 
   ipcMain.handle('library:get', (event, ...args: unknown[]) => {
@@ -342,16 +412,28 @@ void app.whenReady().then(() => {
     const owner = workspace!
     return libraryAction(async library => {
       const selection = await dialog.showOpenDialog(owner, {
-        title: 'Import a text document', properties: ['openFile'], filters: [{ name: 'Text documents', extensions: ['txt', 'md'] }],
+        title: 'Upload knowledge documents', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Knowledge documents', extensions: KNOWLEDGE_EXTENSIONS }],
       })
       if (selection.canceled || owner.isDestroyed() || presenter.active) return null
-      const path = selection.filePaths[0]
-      const body = await readLibraryDocument(path)
-      if (owner.isDestroyed() || presenter.active) return null
-      const input = validateLibraryInput({ kind: 'document', title: basename(path).slice(0, LIBRARY_TITLE_LIMIT), body })
-      if (!input) throw new Error('Invalid document.')
-      return library.save(input)
-    }, 'Choose a readable UTF-8 TXT or Markdown file up to 128 KB.')()
+      if (selection.filePaths.length > 10) return { imported: 0, errors: ['Choose up to 10 files at a time.'] }
+      const result = { imported: 0, errors: [] as string[] }
+      for (const path of selection.filePaths) {
+        if (owner.isDestroyed() || presenter.active) break
+        const title = basename(path).slice(0, LIBRARY_TITLE_LIMIT)
+        try {
+          const body = await extractKnowledgeDocument(path)
+          if (owner.isDestroyed() || presenter.active) break
+          const input = validateLibraryInput({ kind: 'document', title, body })
+          if (!input) throw new Error('No valid text could be saved.')
+          library.save(input)
+          result.imported++
+        } catch (error) {
+          result.errors.push(`${title}: ${error instanceof Error ? error.message : 'Couldn’t import this file.'}`)
+        }
+      }
+      return result
+    }, 'Couldn’t upload knowledge documents.')()
   })
 
   ipcMain.handle('library:export', (event, ...args: unknown[]) => {
@@ -455,7 +537,7 @@ void app.whenReady().then(() => {
   ipcMain.handle('workspace:focus', (event, ...args: unknown[]) => {
     requireWindow(event, assistant, assistantEntry, args, 1)
     const [command] = args
-    if (command === 'assistant' || command === 'sessions' || command === 'settings' || command === 'palette') {
+    if (command === 'assistant' || command === 'settings' || command === 'palette') {
       assistant?.hide()
       focusWorkspace(command)
     }
@@ -480,7 +562,7 @@ void app.whenReady().then(() => {
     requireChatWindow(event, args, 1)
     if (typeof args[0] !== 'boolean') throw new Error('Invalid window preference.')
     const result = desktopSettings.setAlwaysOnTop(args[0])
-    if (result.ok && assistant && !assistant.isDestroyed()) assistant.setAlwaysOnTop(args[0])
+    if (result.ok && assistant && !assistant.isDestroyed()) applyAssistantPin(assistant)
     return result
   })
 
@@ -520,16 +602,23 @@ void app.whenReady().then(() => {
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
     const [request] = args
     if (!isReplyRequest(request)) return { ok: false, error: { message: 'Invalid conversation request.' } }
-    if (event.sender === assistant?.webContents && request.screenshot) {
-      return { ok: false, error: { message: 'Use the workspace to send a screenshot.' } }
-    }
     if (replyOwner) return { ok: false, error: { message: 'Finish the current reply first.' } }
     const owner = { id: request.id, contentsId: event.sender.id }
     replyOwner = owner
     try {
-      return await providers.reply(request, text => {
+      const context = request.context ?? { style: 'standard', excerpts: [] }
+      const transcript = context.excerpts.find(item => item.kind === 'transcript')
+      const question = transcript?.text ?? request.messages.at(-1)?.text ?? ''
+      const instructions = localLibrary?.answerInstructions() ?? ''
+      const sources = (localLibrary?.knowledgeForQuestion(question, instructions) ?? []).map(item => ({
+        id: item.id, kind: 'document' as const, label: item.title, text: item.body,
+      }))
+      const reply = applySavedKnowledge(request.messages, context, instructions, sources, question || instructions)
+      return await providers.reply({ ...request, ...reply }, text => {
         if (!event.sender.isDestroyed()) event.sender.send('provider:delta', { id: request.id, text })
       })
+    } catch {
+      return { ok: false, error: { message: 'Couldn’t prepare the answer. Try again.' } }
     } finally {
       if (replyOwner === owner) replyOwner = undefined
     }
@@ -541,9 +630,9 @@ void app.whenReady().then(() => {
   })
 
   ipcMain.handle('permission:settings', async (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args, 1)
+    requireChatWindow(event, args, 1)
     const permission = args[0]
-    if (permission !== 'screen' && permission !== 'microphone') return false
+    if (permission !== 'screen' && permission !== 'microphone' && permission !== 'system-audio') return false
     for (const url of permissionSettingsUrls(process.platform, permission)) {
       try {
         await shell.openExternal(url)
@@ -556,10 +645,11 @@ void app.whenReady().then(() => {
   })
 
   ipcMain.handle('screen:sources', async (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args)
+    requireChatWindow(event, args)
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
-    clearScreenshots()
-    const version = sourceListVersion
+    const state = screenState(event.sender.id)
+    clearScreenshots(event.sender.id)
+    const version = state.version
     function unavailable(message: string) {
       const status = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : undefined
       const blocked = status === 'denied' || status === 'restricted'
@@ -567,40 +657,70 @@ void app.whenReady().then(() => {
     }
     try {
       const sources = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false })
-      if (version !== sourceListVersion) return { ok: false, error: { message: 'Screen selection was cancelled.' } }
+      if (version !== state.version) return { ok: false, error: { message: 'Screen selection was cancelled.' } }
       if (!sources.length) return unavailable('No screens or windows are available to capture.')
-      return { ok: true, value: screenshots.setSources(sources) }
+      return { ok: true, value: state.selection.setSources(sources) }
     } catch {
       return unavailable('Couldn’t list screen sources. Check that the window or display is available.')
     }
   })
 
-  ipcMain.handle('screen:prepare', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args, 1)
+  ipcMain.handle('screen:capture', async (event, ...args: unknown[]) => {
+    requireChatWindow(event, args, 1)
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
-    if (typeof args[0] !== 'string' || args[0].length > 100 || !screenshots.prepare(args[0])) {
-      return { ok: false, error: { message: 'The screen source expired. Choose a source again.' } }
+    const state = screenStates.get(event.sender.id)
+    const [id] = args
+    if (typeof id !== 'string' || id.length > 100 || !state?.selection.prepare(id) || !state.selection.take()) {
+      return { ok: false, error: { message: 'The screen source expired. Refresh the list and choose a source again.' } }
     }
-    return { ok: true, value: null }
+    const version = state.version
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: [id.startsWith('screen:') ? 'screen' : 'window'],
+        thumbnailSize: { width: 1600, height: 1600 },
+        fetchWindowIcons: false,
+      })
+      if (version !== state.version || presenter.active) return { ok: false, error: { message: 'Screen capture was cancelled.' } }
+      return screenshotBytes(sources.find(source => source.id === id)?.thumbnail,
+        'No image was available for the selected source. Check that it is open and visible.')
+    } catch {
+      return screenshotUnavailable('Couldn’t capture the selected source. Refresh the list and try again.')
+    }
+  })
+
+  ipcMain.handle('screen:capture-assistant-display', async (event, ...args: unknown[]): Promise<Result<Uint8Array>> => {
+    requireWindow(event, assistant, assistantEntry, args)
+    if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
+    const window = assistant!
+    if (!window.isVisible() || window.isMinimized()) return { ok: false, error: { message: 'Open Assistant before taking a screenshot.' } }
+    const state = screenState(event.sender.id)
+    clearScreenshots(event.sender.id)
+    const version = state.version
+    try {
+      const display = screen.getDisplayMatching(window.getBounds())
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'], thumbnailSize: { width: 1600, height: 1600 }, fetchWindowIcons: false,
+      })
+      if (version !== state.version || presenter.active) return { ok: false, error: { message: 'Screen capture was cancelled.' } }
+      const source = matchingScreenSource(sources, display.id)
+      return screenshotBytes(source?.thumbnail, 'Couldn’t capture the display with the Assistant. Check screen access and try again.')
+    } catch {
+      return screenshotUnavailable('Couldn’t capture the display with the Assistant. Try again.')
+    }
   })
 
   ipcMain.handle('screen:cancel', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args)
-    clearScreenshots()
-  })
-
-  ipcMain.handle('screen:status', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args)
-    return process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'unknown'
+    requireChatWindow(event, args)
+    clearScreenshots(event.sender.id)
   })
 
   ipcMain.handle('audio:capabilities', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args)
+    requireChatWindow(event, args)
     return { systemAudio: systemAudioSupported }
   })
 
   ipcMain.handle('audio:begin', async (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args, 2)
+    requireChatWindow(event, args, 2)
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
     const [id, source] = args
     if (!isRequestId(id) || (source !== 'microphone' && (source !== 'system' || !systemAudioSupported))) {
@@ -609,31 +729,37 @@ void app.whenReady().then(() => {
     if (providers.statuses().groq.key === 'missing') {
       return { ok: false, error: { message: 'Connect a Groq Cloud key in Settings first.' } }
     }
+    const contentsId = event.sender.id
     if (!audio.begin(id, source)) return { ok: false, error: { message: 'An audio session is already active.' } }
+    audioOwner = { contentsId, id }
     if (source === 'microphone') {
       if (process.platform === 'darwin') {
         const allowed = await systemPreferences.askForMediaAccess('microphone').catch(() => false)
         if (!allowed) {
-          audio.end(id)
+          endOwnedAudio(contentsId, id)
           return { ok: false, error: { message: 'macOS blocked microphone access.', permission: 'microphone' } }
         }
       }
       if (!audio.claim(source, id)) return { ok: false, error: { message: 'Audio capture was cancelled.' } }
+    } else if (useMacAudioPicker) {
+      if (!audio.claim(source, id)) return { ok: false, error: { message: 'Audio capture was cancelled.' } }
+      setMacAudioPicker(true)
     }
     return { ok: true, value: null }
   })
 
   ipcMain.handle('audio:transcribe', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args, 2)
+    requireChatWindow(event, args, 2)
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }
     const [id, bytes] = args
     if (!isRequestId(id)) throw new Error('Invalid audio session.')
+    if (audioOwner?.contentsId !== event.sender.id) return { ok: false, error: { message: 'Audio session is inactive.' } }
     return audio.submit(id, bytes, (data, signal) => providers.transcribe(data, signal))
   })
 
   ipcMain.handle('audio:end', (event, ...args: unknown[]) => {
-    requireWindow(event, workspace, index, args, 1)
-    if (isRequestId(args[0])) audio.end(args[0])
+    requireChatWindow(event, args, 1)
+    if (isRequestId(args[0])) endOwnedAudio(event.sender.id, args[0])
   })
 
   createWorkspace()

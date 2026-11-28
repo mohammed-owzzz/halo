@@ -1,24 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import {
-  ArrowRight, ArrowUpRight, AudioLines, ChevronDown, ChevronRight,
-  BookOpen, CircleHelp, Clock3, House, Layers3, MessageSquare, PanelTop, ScanLine, Settings, Timer, X, Search, MonitorUp,
+  ArrowRight, ArrowUpRight, AudioLines, ChevronRight,
+  BookOpen, CircleHelp, House, MessageSquare, PanelTop, Settings, X, Search, MonitorUp,
 } from 'lucide-react'
 import { APP_NAME } from '../shared'
 import type { DesktopBridge } from '../shared'
-import { Button, Dialog, IconButton, Select, Toggle } from './components'
-import { ProductPages, productSections, sessionModes as modes } from './product-pages'
+import { Button, Dialog, IconButton } from './components'
+import { ProductPages, productSections } from './product-pages'
 import { useProviderConnection } from './provider-controls'
 import { FloatingAssistant } from './floating-assistant'
 import { CommandPalette } from './command-palette'
 
-const sections = { workspace: 'Home', ...productSections, components: 'Components' } as const
+const sections = { workspace: 'Home', ...productSections } as const
 
 const navigation = [
   { page: 'workspace', icon: House },
   { page: 'assistant', icon: MessageSquare },
-  { page: 'sessions', icon: Timer },
-  { page: 'history', icon: Clock3 },
   { page: 'knowledge', icon: BookOpen },
   { page: 'settings', icon: Settings },
 ] as const
@@ -164,8 +161,8 @@ export function Companion({ assistantWindow, desktop }: { assistantWindow: boole
           </div>
         </header>
         <main id="main" ref={main} tabIndex={-1} className="main">
-          {page === 'workspace' ? <Workspace onOpen={openAssistant} opening={opening} onNavigate={navigate} providerConnected={Object.values(connection.statuses).some(status => status.key !== 'missing')} /> : page === 'components' ? <Showcase /> : null}
-          <ProductPages page={page === 'workspace' || page === 'components' ? null : page} onNavigate={navigate} connection={connection} desktop={desktop} />
+          {page === 'workspace' ? <Workspace onOpen={openAssistant} opening={opening} onNavigate={navigate} providerConnected={Object.values(connection.statuses).some(status => status.key !== 'missing')} /> : null}
+          <ProductPages page={page === 'workspace' ? null : page} onNavigate={navigate} connection={connection} desktop={desktop} />
         </main>
       </div>
       <CommandPalette open={palette} close={() => setPalette(false)} actions={[
@@ -174,14 +171,14 @@ export function Companion({ assistantWindow, desktop }: { assistantWindow: boole
         { id: 'floating', label: 'Open floating assistant', run: () => void openAssistant() },
         ...(!connection.attempt?.pending && !connection.busy ? [{ id: 'new', label: 'Start new conversation', run: () => { connection.resetConversation(); navigate('assistant') } }] : []),
       ]} />
-      <Dialog open={dialog === 'presenter'} title="Start Presenter Mode?" description="This stops audio capture and active replies, closes capture controls, and hides the floating assistant. The transcript in Sessions is cleared." onClose={() => { if (!presenterBusy) setDialog(null) }}
+      <Dialog open={dialog === 'presenter'} title="Start Presenter Mode?" description="This stops audio capture and active replies, closes capture controls, and hides the floating assistant. The unsaved audio transcript is cleared." onClose={() => { if (!presenterBusy) setDialog(null) }}
         footer={<><Button disabled={presenterBusy} onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" disabled={presenterBusy} onClick={() => void changePresenter(true)}>Start Presenter Mode</Button></>}>
         <p className="provider-feedback" role="status">{presenterNotice}</p>
       </Dialog>
-      <Dialog open={dialog === 'about'} title={APP_NAME} description="The desktop foundation includes the workspace, shared controls and the compact assistant preview." onClose={() => setDialog(null)}>
+      <Dialog open={dialog === 'about'} title={APP_NAME} description="Ask questions from text, screenshots, or recordings." onClose={() => setDialog(null)}>
         <Button variant="primary" onClick={() => setDialog(null)}>Done</Button>
       </Dialog>
-      <Dialog open={dialog === 'assistant'} title="Assistant preview" description="Choose a preview mode and check capture status." onClose={() => setDialog(null)} footer={<Button variant="primary" onClick={() => setDialog(null)}>Done</Button>}>
+      <Dialog open={dialog === 'assistant'} title="Assistant preview" description="Check the floating assistant preview." onClose={() => setDialog(null)} footer={<Button variant="primary" onClick={() => setDialog(null)}>Done</Button>}>
         <AssistantControls />
       </Dialog>
       <Dialog open={dialog === 'error'} error title="Couldn’t open the assistant" description="Try opening the preview again." onClose={() => setDialog(null)}>
@@ -201,35 +198,30 @@ function Workspace({ onOpen, opening, onNavigate, providerConnected }: { onOpen(
     <div className="page">
       <div className="lead">
         <h1>Home</h1>
-        <p>Start a session, open the assistant, or check what’s ready to use.</p>
+        <p>Ask a question using text, a screenshot, or a recording.</p>
       </div>
       <section className="hero-panel" aria-labelledby="assistant-heading">
         <div className="hero-copy">
           <div className="symbol"><HaloMark size={24} /></div>
           <h2 id="assistant-heading">Compact assistant</h2>
-          <p>Choose a session mode and check capture status.</p>
-          <div className="button-row"><Button variant="primary" onClick={() => onNavigate('sessions')}>Start session</Button><Button onClick={onOpen} aria-busy={opening} aria-disabled={opening}>Open assistant<ArrowUpRight size={17} aria-hidden="true" /></Button></div>
+          <p>Ask questions without leaving your current workspace.</p>
+          <div className="button-row"><Button variant="primary" onClick={() => onNavigate('assistant')}>Go to Assistant</Button><Button onClick={onOpen} aria-busy={opening} aria-disabled={opening}>Open assistant<ArrowUpRight size={17} aria-hidden="true" /></Button></div>
         </div>
         <div className="hero-view" aria-hidden="true">
           <div className="hero-frame">
             <div className="hero-frame-title"><HaloMark size={16} /><span>Assistant</span><X size={15} /></div>
             <div className="hero-frame-content">
-              <div><span className="status-dot" />Capture inactive</div>
-              <div className="hero-frame-prompt">General assistant<ChevronDown size={16} /></div>
+              <div>Ask a question</div>
             </div>
           </div>
         </div>
       </section>
       <section className="desk-grid" aria-label="Workspace tools">
-        <button className="card-link" type="button" onClick={() => onNavigate('components')}>
-          <Layers3 size={20} aria-hidden="true" />
-          <span className="card-copy"><span className="card-title">Component library</span><span className="card-description">Inspect controls and interaction states.</span></span>
+        <button className="card-link" type="button" onClick={() => onNavigate('knowledge')}>
+          <BookOpen size={20} aria-hidden="true" />
+          <span className="card-copy"><span className="card-title">Knowledge</span><span className="card-description">Add documents and answer instructions.</span></span>
           <ArrowRight className="card-arrow" size={17} aria-hidden="true" />
         </button>
-        <div className="card-status">
-          <ScanLine size={20} aria-hidden="true" />
-          <div><h2>Capture</h2><p>Microphone and screen capture are inactive.</p></div>
-        </div>
         <button className="card-link" type="button" onClick={() => onNavigate('onboarding')}>
           <CircleHelp size={20} aria-hidden="true" />
           <span className="card-copy"><span className="card-title">Get started</span><span className="card-description">See what you can try and what needs setup.</span></span>
@@ -245,80 +237,9 @@ function Workspace({ onOpen, opening, onNavigate, providerConnected }: { onOpen(
   )
 }
 
-function Showcase() {
-  const [mode, setMode] = useState('general')
-  const [enabled, setEnabled] = useState(false)
-  const [description, setDescription] = useState('')
-  const [feedback, setFeedback] = useState('')
-  const [dialog, setDialog] = useState<'confirmation' | 'error' | null>(null)
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!description.trim()) {
-      setFeedback('')
-      setDialog('error')
-      return
-    }
-    setFeedback('Preview settings applied.')
-  }
-
-  return (
-    <div className="page">
-      <div className="lead">
-        <h1>Components</h1>
-        <p>Try the shared buttons, selection controls, and dialogs.</p>
-      </div>
-      <div className="showcase-grid">
-        <section className="showcase-panel" aria-labelledby="controls-heading">
-          <h2 id="controls-heading">Form controls</h2>
-          <form onSubmit={submit}>
-            <Select label="Session mode" options={modes} value={mode} onChange={setMode} />
-            <label className="field">
-              <span className="field-label">Session name</span>
-              <input className="text-field" placeholder="Example session" value={description} maxLength={80} onChange={(event) => { setDescription(event.currentTarget.value); setFeedback('') }} />
-            </label>
-            <Toggle checked={enabled} onChange={setEnabled}>Show session details</Toggle>
-            <p className="form-details" data-visible={enabled}>Mode: {modes.find((item) => item.value === mode)?.label}</p>
-            <div className="button-row"><Button type="submit" variant="primary">Apply preview</Button></div>
-            <p className="form-feedback" role="status">{feedback}</p>
-          </form>
-        </section>
-        <section className="showcase-panel" aria-labelledby="dialogs-heading">
-          <h2 id="dialogs-heading">Dialogs</h2>
-          <div className="dialog-sample">
-            <h3>Confirmation</h3>
-            <p>Review the change before resetting these preview controls.</p>
-            <Button onClick={() => setDialog('confirmation')}>Reset preview</Button>
-          </div>
-          <div className="dialog-sample">
-            <h3>Validation error</h3>
-            <p>Apply the preview with a blank session name to see an example.</p>
-            <Button variant="ghost" onClick={() => setDialog('error')}>Show example</Button>
-          </div>
-        </section>
-      </div>
-      <Dialog open={dialog === 'confirmation'} title="Reset preview controls?" description="This clears the example session name and restores the default mode and details setting." onClose={() => setDialog(null)}>
-        <Button onClick={() => setDialog(null)}>Cancel</Button>
-        <Button variant="primary" onClick={() => {
-          setMode('general')
-          setEnabled(false)
-          setDescription('')
-          setFeedback('Preview controls reset.')
-          setDialog(null)
-        }}>Reset preview</Button>
-      </Dialog>
-      <Dialog open={dialog === 'error'} error title="Session name required" description="Enter a session name before applying the preview settings." onClose={() => setDialog(null)}>
-        <Button variant="primary" onClick={() => setDialog(null)}>Done</Button>
-      </Dialog>
-    </div>
-  )
-}
-
 function AssistantControls() {
-  const [mode, setMode] = useState('general')
   return (
     <div className="compact-body">
-      <Select label="Session mode" options={modes} value={mode} onChange={setMode} />
       <div className="compact-status"><AudioLines size={17} aria-hidden="true" /><p>Audio and screen capture are inactive.</p></div>
     </div>
   )

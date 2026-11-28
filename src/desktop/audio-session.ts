@@ -3,6 +3,11 @@ import type { AudioSource, Result } from '../shared.js'
 
 type Run = { id: string; source: AudioSource; abort: AbortController; claimed: boolean; uploading: boolean }
 
+export function supportsSystemAudio(platform: string, version: string) {
+  if (platform === 'win32') return true
+  return platform === 'darwin' && Number(version.split('.')[0]) >= 15
+}
+
 export class AudioSession {
   private active?: Run
 

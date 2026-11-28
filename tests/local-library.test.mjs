@@ -67,7 +67,7 @@ test('opening a database from a newer release leaves its schema untouched', t =>
   }
 })
 
-test('reference retrieval caps results, includes the voice profile and excludes saved history', () => {
+test('reference retrieval caps results, only includes matching reference content and excludes saved history', () => {
   const library = new LocalLibrary(':memory:')
   try {
     const voice = library.save({ kind: 'voice', title: 'Voice', body: 'Concise sentences.' })
@@ -78,10 +78,43 @@ test('reference retrieval caps results, includes the voice profile and excludes 
     }
     const related = library.references('Can you tell me about the Metro gearbox?')
     assert.equal(related.length, 4)
-    assert.equal(related[0].id, voice.id)
-    assert.equal(related[1].id, example.id)
+    assert.ok(!related.some(entry => entry.id === voice.id))
+    assert.equal(related[0].id, example.id)
+    assert.deepEqual(library.references(''), [])
+    assert.equal(library.references('Concise sentences')[0].id, voice.id)
     assert.ok(related.every(entry => entry.kind !== 'session'))
   } finally {
     library.close()
+  }
+})
+
+test('Knowledge migrates existing sources and persists independent answer instructions', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'halo-knowledge-test-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const path = join(folder, 'halo.sqlite')
+  const original = new LocalLibrary(path)
+  const resume = original.save({ kind: 'document', title: 'Resume', body: 'Built a voting application.' })
+  original.close()
+  const oldSchema = new DatabaseSync(path)
+  oldSchema.exec('DROP TABLE knowledge_settings; PRAGMA user_version = 1')
+  oldSchema.close()
+
+  const migrated = new LocalLibrary(path)
+  assert.equal(migrated.answerInstructions(), '')
+  assert.equal(migrated.get(resume.id).body, resume.body)
+  const instructions = 'Use my resume and keep the answer concise.'
+  migrated.saveAnswerInstructions(instructions)
+  assert.equal(migrated.knowledgeForQuestion('Tell me about yourself', instructions)[0].id, resume.id)
+  migrated.delete(resume.id)
+  migrated.close()
+
+  const reopened = new LocalLibrary(path)
+  try {
+    assert.deepEqual(reopened.knowledgeForQuestion('Tell me about yourself', instructions), [])
+    assert.equal(reopened.answerInstructions(), instructions)
+    reopened.saveAnswerInstructions('')
+    assert.equal(reopened.answerInstructions(), '')
+  } finally {
+    reopened.close()
   }
 })
