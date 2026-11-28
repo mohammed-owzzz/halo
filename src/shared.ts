@@ -15,6 +15,7 @@ export interface DesktopBridge {
   deleteLibrary(id: string): Promise<Result<null>>
   clearLibrary(group: LibraryGroup): Promise<Result<null>>
   openPermissionSettings(permission: CapturePermission): Promise<boolean>
+  openApiKeyPage(provider: 'gemini' | 'groq'): Promise<boolean>
   openAssistant(): Promise<void>
   closeAssistant(): Promise<void>
   resizeAssistant(expanded: boolean): Promise<void>

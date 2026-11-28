@@ -27,7 +27,7 @@ halo brings provider-backed chat, a floating assistant, and local reference mate
 
 ### stealth mode
 
-turn on **settings → stealth mode** to apply native capture protection to halo’s windows. it starts off each time halo launches. assign an optional shortcut under **settings → window and shortcuts**. while the mode is on, the pointer hides immediately inside the floating assistant’s content and returns when it leaves that area.
+turn on **settings → stealth mode** to apply native capture protection to halo’s windows. it starts off each time halo launches. assign an optional shortcut under **settings → window and shortcuts**. while the mode is on, the pointer hides after 800 ms of inactivity inside the floating assistant and returns on movement.
 
 | platform | capture behavior |
 | --- | --- |

@@ -241,6 +241,10 @@ export function ProviderSettings({ connection }: { connection: ProviderConnectio
       <p className="provider-state">{connection.available ? statusLabel[status.key] : 'Open the desktop app to connect a provider.'}</p>
       <form className="provider-form" onSubmit={connect}>
         <label className="field"><span className="field-label">API key</span><input className="text-field" type="password" value={key} onChange={event => setKey(event.currentTarget.value)} maxLength={512} autoComplete="off" disabled={blocked} /></label>
+        {(connection.selected === 'gemini' || connection.selected === 'groq') && <Button disabled={!connection.desktop} onClick={() => {
+          const provider = connection.selected
+          if (provider === 'gemini' || provider === 'groq') void connection.desktop?.openApiKeyPage(provider)
+        }}>Get {connection.selected === 'gemini' ? 'Gemini' : 'Groq Cloud'} API key</Button>}
         <div className="button-row">
           <Button type="submit" tooltip="Save the key and check which models can respond." variant="primary" disabled={blocked || !key.trim()} aria-busy={connection.busy}>Connect</Button>
           <Button tooltip="Check which models are available for this provider." disabled={blocked || status.key === 'missing'} onClick={() => void connection.manage('refresh')}>Refresh models</Button>

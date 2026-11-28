@@ -122,7 +122,7 @@ All capture matrix cells are unverified at this stage.
 ### Floating assistant cursor
 
 - Production build and all 36 automated tests passed after the cursor update. The native app launch exited with SIGABRT in this execution environment.
-- Native visual check pending. Enable Stealth Mode and move the pointer into the floating assistant's content. Verify it hides immediately, stays hidden during movement inside that area, and returns when it leaves that area or Stealth Mode is disabled. Repeat in compact and expanded views.
+- Native visual check pending. Enable Stealth Mode and move the pointer into the floating assistant's content. Verify it hides after 800 ms of inactivity and returns on movement, when it leaves that area or when Stealth Mode is disabled. Repeat in compact and expanded views.
 
 ## Iteration 09
 
@@ -151,5 +151,5 @@ All capture matrix cells are unverified at this stage.
 
 - The automated suite exercises both platform branches for pinning, single-display screenshots, capture cancellation, microphone permissions, and system audio authorization.
 - Native checks pending. On Windows and macOS 15 or later, select **System audio**, play a known speech sample, and confirm the transcript contains it without microphone input. On macOS, confirm the native picker and repeat after cancelling it and denying audio permission. On older macOS, verify that **Microphone** remains available.
-- On both desktops, verify the pinned Assistant over a maximized browser, one-click Gemini capture on a secondary display, and immediate cursor hiding inside the floating Assistant when Stealth Mode is enabled.
+- On both desktops, verify the pinned Assistant over a maximized browser, one-click Gemini capture on a secondary display, and cursor hiding after 800 ms of inactivity inside the floating Assistant when Stealth Mode is enabled.
 - The Electron launcher exited with `SIGABRT` in this environment. Native provider switching, screen selection, microphone recording and live answer quality still need a device check.

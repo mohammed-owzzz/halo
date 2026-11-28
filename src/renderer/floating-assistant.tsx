@@ -15,6 +15,8 @@ export function FloatingAssistant({ desktop, connection }: { desktop: DesktopBri
   const [screenBusy, setScreenBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [stealthEnabled, setStealthEnabled] = useState(false)
+  const [cursorHidden, setCursorHidden] = useState(false)
+  const surface = useRef<HTMLDivElement>(null)
   const response = useRef<HTMLDivElement>(null)
   const latest = connection.attempt?.text || connection.conversation.at(-1)?.text
   const pending = !!connection.attempt?.pending
@@ -44,6 +46,35 @@ export function FloatingAssistant({ desktop, connection }: { desktop: DesktopBri
       window.removeEventListener('focus', refresh)
     }
   }, [desktop])
+
+  useEffect(() => {
+    const element = surface.current
+    if (!stealthEnabled || !element) return
+    let timer: number | undefined
+    function restore() {
+      window.clearTimeout(timer)
+      setCursorHidden(false)
+    }
+    function start() {
+      restore()
+      timer = window.setTimeout(() => setCursorHidden(true), 800)
+    }
+    function activity(event: PointerEvent) {
+      if (event.pointerType === 'mouse') start()
+    }
+    for (const event of ['pointerenter', 'pointermove', 'pointerdown'] as const) element.addEventListener(event, activity)
+    element.addEventListener('pointerleave', restore)
+    window.addEventListener('blur', restore)
+    document.addEventListener('visibilitychange', restore)
+    if (element.matches(':hover')) start()
+    return () => {
+      for (const event of ['pointerenter', 'pointermove', 'pointerdown'] as const) element.removeEventListener(event, activity)
+      element.removeEventListener('pointerleave', restore)
+      window.removeEventListener('blur', restore)
+      document.removeEventListener('visibilitychange', restore)
+      restore()
+    }
+  }, [stealthEnabled])
 
   useEffect(() => {
     if (response.current) response.current.scrollTop = response.current.scrollHeight
@@ -94,7 +125,7 @@ export function FloatingAssistant({ desktop, connection }: { desktop: DesktopBri
   }
 
   return (
-    <div className="compact-window" data-cursor-hidden={stealthEnabled ? '' : undefined}>
+    <div ref={surface} className="compact-window" data-cursor-hidden={stealthEnabled && cursorHidden ? '' : undefined}>
       <header className="compact-header">
         <img className="halo-mark" src="./halo-icon.png" width={18} height={18} alt="" />
         <h1>Halo Assistant</h1>

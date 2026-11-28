@@ -279,6 +279,7 @@ svg { flex: none; }
 .provider-form { display: grid; gap: var(--space-4); }
 .provider-feedback { color: var(--text-secondary); block-size: 2lh; overflow: auto; scrollbar-gutter: stable; }
 .message-answer { white-space: pre-wrap; }
+#assistant-messages { block-size: clamp(320px, 45vh, 600px); }
 .preview-compose { display: grid; gap: var(--space-3); }
 
 @media (max-width: 550px) {
@@ -304,7 +305,7 @@ svg { flex: none; }
 .session-transcript .preview-status { flex-wrap: wrap; }
 
 .floating-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); align-items: end; }
-.floating-response { block-size: 98px; }
+.floating-response { block-size: 200px; }
 .compact-window .compact-body { gap: var(--space-2); }
 .compact-header [aria-pressed="true"] { background: var(--raised); }
 .palette-panel { display: grid; gap: var(--space-3); margin-top: var(--space-3); }

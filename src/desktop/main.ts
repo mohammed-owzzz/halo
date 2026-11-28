@@ -644,6 +644,15 @@ void app.whenReady().then(() => {
     return false
   })
 
+  ipcMain.handle('provider:key-page', async (event, ...args: unknown[]) => {
+    requireWindow(event, workspace, index, args, 1)
+    const [provider] = args
+    const url = provider === 'gemini' ? 'https://aistudio.google.com/apikey' :
+      provider === 'groq' ? 'https://console.groq.com/keys' : undefined
+    if (!url) return false
+    try { await shell.openExternal(url); return true } catch { return false }
+  })
+
   ipcMain.handle('screen:sources', async (event, ...args: unknown[]) => {
     requireChatWindow(event, args)
     if (presenter.active) return { ok: false, error: { message: PRESENTER_BLOCKED } }

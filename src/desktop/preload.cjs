@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('haloDesktop', Object.freeze({
   deleteLibrary: (id) => ipcRenderer.invoke('library:delete', id),
   clearLibrary: (group) => ipcRenderer.invoke('library:clear', group),
   openPermissionSettings: (permission) => ipcRenderer.invoke('permission:settings', permission),
+  openApiKeyPage: (provider) => ipcRenderer.invoke('provider:key-page', provider),
   openAssistant: () => ipcRenderer.invoke('assistant:open'),
   closeAssistant: () => ipcRenderer.invoke('assistant:close'),
   resizeAssistant: (expanded) => ipcRenderer.invoke('assistant:resize', expanded),

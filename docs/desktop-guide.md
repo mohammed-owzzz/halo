@@ -47,7 +47,7 @@ After sharing, reopen Halo from the Dock on macOS or the taskbar on Windows and 
 
 Open **Settings → Stealth Mode** to apply native capture protection to the workspace and floating assistant. The setting starts off each time Halo launches. Assign an optional global shortcut in **Settings → Window and shortcuts**. Use the floating assistant shortcut to hide its window when needed.
 
-While Stealth Mode is active, the cursor hides immediately over the floating assistant's content. It returns when you move outside that area or turn off Stealth Mode.
+While Stealth Mode is active, the cursor hides after 800 ms of inactivity over the floating assistant. It returns when you move the mouse, leave the window or turn off Stealth Mode.
 
 Windows 10 version 2004 and later can exclude Halo from supported desktop capture paths. Older Windows builds can mask its window. macOS applies window protection for compatible capture paths. ScreenCaptureKit can still capture Halo, so share the intended window or hide the floating assistant. Linux has no capture protection in this build.
 
