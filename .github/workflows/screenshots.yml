@@ -2,6 +2,9 @@ name: Renderer screenshots
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/screenshots.yml']
 
 permissions:
   contents: read
@@ -66,7 +69,7 @@ jobs:
               if (name === 'Assistant') {
                 await page.getByRole('textbox', { name: 'Question', exact: true }).fill('How should I present my desktop app in three minutes?')
                 await page.getByRole('button', { name: 'Ask', exact: true }).click()
-                await page.getByText(/Start by naming the app/).waitFor()
+                await page.locator('#assistant-messages').getByText(/Start by naming the app/).waitFor()
               }
               if (name === 'Knowledge') await page.getByText('Project notes', { exact: true }).waitFor()
               if (name === 'Settings') await page.getByRole('button', { name: 'Get Gemini API key' }).waitFor()
