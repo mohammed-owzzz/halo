@@ -73,6 +73,7 @@ jobs:
               }
               if (name === 'Knowledge') await page.getByText('Project notes', { exact: true }).waitFor()
               if (name === 'Settings') await page.getByRole('button', { name: 'Get Gemini API key' }).waitFor()
+              await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
               await page.screenshot({ path: `screenshots/halo-${file}.png`, animations: 'disabled' })
             }
           } finally {
