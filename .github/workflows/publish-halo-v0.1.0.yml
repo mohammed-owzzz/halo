@@ -1,0 +1,39 @@
+name: Publish Halo v0.1.0
+on:
+  push:
+    branches: [release/halo-v0.1.0]
+    paths: [.github/workflows/publish-halo-v0.1.0.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mohammed-owzzz/halo
+    steps:
+      - name: Verify, attach, and publish built ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          build=47335816280
+          release=469145425
+          target=dbd1bfe4c4d410664128dd9ab81db78b2996c2db
+          gh api "repos/$GH_REPO/actions/runs/$build" | jq -e --arg sha "$target" '.conclusion == "success" and .head_sha == $sha' >/dev/null
+          gh api "repos/$GH_REPO/releases/$release" | jq -e '.draft and .prerelease and .tag_name == "v0.1.0"' >/dev/null
+          gh run download "$build" --dir packages --name Halo-macos-15 --name Halo-macos-15-intel --name Halo-windows-2025
+          for name in Halo-macOS-arm64.zip Halo-macOS-x64.zip Halo-Windows-x64.zip; do
+            mapfile -t matches < <(find packages -type f -name "$name")
+            test "${#matches[@]}" -eq 1
+            path="${matches[0]}"
+            (cd "$(dirname "$path")" && sha256sum -c "$name.sha256")
+            unzip -tq "$path"
+          done
+          for name in Halo-macOS-arm64.zip Halo-macOS-x64.zip Halo-Windows-x64.zip; do
+            path="$(find packages -type f -name "$name")"
+            gh release upload v0.1.0 "$path" "$path.sha256"
+          done
+          gh api "repos/$GH_REPO/releases/$release" | jq -e '[.assets[] | select(.state == "uploaded") | .name] | sort == (["Halo-macOS-arm64.zip","Halo-macOS-x64.zip","Halo-Windows-x64.zip","Halo-macOS-arm64.zip.sha256","Halo-macOS-x64.zip.sha256","Halo-Windows-x64.zip.sha256"] | sort)' >/dev/null
+          gh release edit v0.1.0 --target "$target" --prerelease --latest=false --draft=false
